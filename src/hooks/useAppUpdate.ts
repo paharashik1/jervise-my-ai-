@@ -136,9 +136,11 @@ export function useAppUpdate() {
   }, []);
 
   return {
+    updateAvailable,
     showPopup: updateAvailable && !dismissed,
     updateVersion,
     isUpdating,
+    checkNow: triggerCheck,
     applyUpdate,
     dismiss,
   };

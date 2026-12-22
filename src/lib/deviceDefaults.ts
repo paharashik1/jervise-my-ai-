@@ -107,7 +107,12 @@ export const DEFAULT_SETTINGS: DeviceSettings = {
   notificationsEnabled: false,
 };
 
-export const APP_VERSION = '1.0.0';
+const rawBuildVersion =
+  typeof import.meta !== 'undefined' &&
+  (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_APP_VERSION
+    ? (import.meta as unknown as { env?: Record<string, string | undefined> }).env!.VITE_APP_VERSION!.replace(/^v/i, '').trim()
+    : '';
+export const APP_VERSION = rawBuildVersion || '1.0.0';
 export const DEFAULT_GITHUB_REPO = 'paharashik1/jervise-my-ai-';
 
 export const DEFAULT_PREFERENCES: AssistantPreferences = {

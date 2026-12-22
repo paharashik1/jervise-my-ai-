@@ -53,6 +53,9 @@ interface SettingsViewProps {
   updateError: string;
   hasUpdate: boolean;
   onCheckUpdates: () => void;
+  appUpdateAvailable?: boolean;
+  appUpdateUpdating?: boolean;
+  onApplyAppUpdate?: () => void;
   voiceProfile: VoiceProfile | null;
   onSaveVoiceProfile: (profile: VoiceProfile | null) => void;
 }
@@ -88,6 +91,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   updateError,
   hasUpdate,
   onCheckUpdates,
+  appUpdateAvailable = false,
+  appUpdateUpdating = false,
+  onApplyAppUpdate,
   voiceProfile,
   onSaveVoiceProfile,
 }) => {
@@ -144,28 +150,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </p>
         </div>
 
-        {/* Native App Installation (PWA) */}
-        <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-[#181a1e] p-4 sm:p-5">
-          <div>
-            <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-              Install Jervise as an App
-            </h2>
-            <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-              Installs on Android, iPhone, and Desktop with app icon, home-screen shortcuts, offline shell, and fullscreen standalone window.
-            </p>
-          </div>
-          <PWAInstallButton variant="settings" />
-        </section>
-
-        {/* GitHub Auto-Update */}
-        <section className="space-y-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-[#181a1e] p-4 sm:p-5">
+        {/* App Updates (One-tap Web/PWA + Android APK from GitHub Releases) */}
+        <section className="space-y-4 rounded-xl border border-teal-600/25 dark:border-teal-500/25 bg-zinc-50/70 dark:bg-[#181a1e] p-4 sm:p-5">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                App Updates (GitHub) <span className="font-mono text-xs font-normal text-zinc-500 tabular-nums">· v{appVersion}</span>
-              </h2>
-              <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                Automatically checks your GitHub repo for newer releases (with APK downloads) or latest commits and shows an update banner when one is ready.
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                  Update Jervise
+                </h2>
+                <span className="rounded-md bg-zinc-200/80 dark:bg-zinc-800 px-1.5 py-0.5 font-mono text-[11px] font-medium text-zinc-700 dark:text-zinc-300 tabular-nums">
+                  v{appVersion}
+                </span>
+                {(hasUpdate || appUpdateAvailable) && (
+                  <span className="rounded-md bg-teal-600/15 px-2 py-0.5 text-[11px] font-semibold text-teal-700 dark:text-teal-300">
+                    Update Ready
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                Every push to GitHub automatically builds a new APK release. Tap Check for Updates to pull the latest version right here.
               </p>
             </div>
             <button
@@ -175,11 +178,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   autoCheckUpdates: !preferences.autoCheckUpdates,
                 })
               }
+              title="Auto-check for updates on app open"
               className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
                 preferences.autoCheckUpdates ? 'bg-teal-600' : 'bg-zinc-300 dark:bg-zinc-700'
               }`}
               aria-pressed={preferences.autoCheckUpdates}
-              aria-label="Toggle automatic GitHub update checks"
+              aria-label="Toggle automatic update checks"
             >
               <span
                 className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
@@ -189,35 +193,41 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </button>
           </div>
 
-          <form onSubmit={handleSaveRepo} className="space-y-2">
-            <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-              GitHub Repository (owner/repo)
-            </label>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="text"
-                value={repoDraft}
-                onChange={(e) => setRepoDraft(e.target.value)}
-                placeholder={DEFAULT_GITHUB_REPO}
-                className="flex-1 min-w-[200px] rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs font-mono text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500"
-              />
-              <button
-                type="submit"
-                className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap"
-              >
-                {savedRepo ? 'Saved' : 'Save Repo'}
-              </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={updateChecking}
+              onClick={onCheckUpdates}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-700 whitespace-nowrap disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${updateChecking ? 'animate-spin' : ''}`} />
+              {updateChecking ? 'Checking…' : 'Check for Updates'}
+            </button>
+
+            {appUpdateAvailable && onApplyAppUpdate && (
               <button
                 type="button"
-                disabled={updateChecking}
-                onClick={onCheckUpdates}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-teal-700 whitespace-nowrap disabled:opacity-60"
+                disabled={appUpdateUpdating}
+                onClick={onApplyAppUpdate}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 dark:bg-white px-4 py-2 text-xs font-semibold text-white dark:text-zinc-950 hover:opacity-90 whitespace-nowrap disabled:opacity-60"
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${updateChecking ? 'animate-spin' : ''}`} />
-                {updateChecking ? 'Checking…' : 'Check Now'}
+                <RefreshCw className={`h-3.5 w-3.5 ${appUpdateUpdating ? 'animate-spin' : ''}`} />
+                {appUpdateUpdating ? 'Updating App…' : 'Update App Now'}
               </button>
-            </div>
-          </form>
+            )}
+
+            {updateInfo?.apkDownloadUrl && hasUpdate && (
+              <a
+                href={updateInfo.apkDownloadUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 dark:bg-white px-4 py-2 text-xs font-semibold text-white dark:text-zinc-950 hover:opacity-90 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download & Update APK {updateInfo.tagName ? `(${updateInfo.tagName})` : ''}
+              </a>
+            )}
+          </div>
 
           {updateError && (
             <p className="text-xs text-rose-600 dark:text-rose-400">{updateError}</p>
@@ -230,8 +240,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <>
                     <span className="font-medium text-zinc-900 dark:text-zinc-100">
                       {hasUpdate
-                        ? `Update available: ${updateInfo.tagName || `v${updateInfo.latestVersion}`}`
-                        : `Up to date (${updateInfo.tagName || `v${updateInfo.latestVersion}`})`}
+                        ? `New APK release available: ${updateInfo.tagName || `v${updateInfo.latestVersion}`}`
+                        : `You're up to date (${updateInfo.tagName || `v${updateInfo.latestVersion}`})`}
                     </span>
                     {updateInfo.title && <span className="ml-1.5">· {updateInfo.title}</span>}
                   </>
@@ -239,13 +249,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <>
                     <span className="font-medium text-zinc-900 dark:text-zinc-100">
                       {hasUpdate
-                        ? `New commit: ${updateInfo.latestCommitSha}`
+                        ? `New push detected (${updateInfo.latestCommitSha}) — APK builds automatically on GitHub`
                         : `Latest commit: ${updateInfo.latestCommitSha}`}
                     </span>
                     {updateInfo.title && <span className="ml-1.5">· {updateInfo.title}</span>}
                   </>
                 ) : (
-                  <span>No releases or commits published yet.</span>
+                  <span>No releases published yet. Push to main to build your first auto-update APK.</span>
                 )}
               </div>
 
@@ -271,6 +281,40 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               )}
             </div>
           )}
+
+          <form onSubmit={handleSaveRepo} className="space-y-1.5 border-t border-zinc-200/70 dark:border-zinc-800/70 pt-3">
+            <label className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+              GitHub Repository (owner/repo)
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={repoDraft}
+                onChange={(e) => setRepoDraft(e.target.value)}
+                placeholder={DEFAULT_GITHUB_REPO}
+                className="flex-1 min-w-[200px] rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-mono text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500"
+              />
+              <button
+                type="submit"
+                className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap"
+              >
+                {savedRepo ? 'Saved' : 'Save Repo'}
+              </button>
+            </div>
+          </form>
+        </section>
+
+        {/* Native App Installation (PWA) */}
+        <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-[#181a1e] p-4 sm:p-5">
+          <div>
+            <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              Install Jervise as an App
+            </h2>
+            <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+              Installs on Android, iPhone, and Desktop with app icon, home-screen shortcuts, offline shell, and fullscreen standalone window.
+            </p>
+          </div>
+          <PWAInstallButton variant="settings" />
         </section>
 
         {/* Trigger Word / Wake Word (Android Only) */}

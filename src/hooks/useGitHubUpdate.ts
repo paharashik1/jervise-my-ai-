@@ -76,6 +76,89 @@ export function safeGitHubHref(raw?: string): string | undefined {
   }
 }
 
+const GITHUB_REPO_PATTERN = /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/;
+
+async function fetchGitHubUpdateDirect(slug: string): Promise<GitHubUpdateInfo | null> {
+  if (!GITHUB_REPO_PATTERN.test(slug)) return null;
+  const [owner, repo] = slug.split('/');
+  const encodedOwner = encodeURIComponent(owner);
+  const encodedRepo = encodeURIComponent(repo);
+  const headers: Record<string, string> = {
+    Accept: 'application/vnd.github+json',
+  };
+
+  // 1. Try latest published release (contains APK download asset)
+  const relRes = await fetch(
+    `https://api.github.com/repos/${encodedOwner}/${encodedRepo}/releases/latest`,
+    { headers, cache: 'no-store' }
+  );
+  if (relRes.ok) {
+    const rel = (await relRes.json()) as {
+      tag_name?: string;
+      name?: string;
+      body?: string;
+      published_at?: string;
+      html_url?: string;
+      assets?: Array<{
+        name?: string;
+        size?: number;
+        browser_download_url?: string;
+      }>;
+    };
+    const apkAsset = (rel.assets || []).find(
+      (a) => typeof a.name === 'string' && a.name.toLowerCase().endsWith('.apk')
+    );
+    const tagName = rel.tag_name || '';
+    const latestVersion = tagName.replace(/^v/i, '') || undefined;
+    return {
+      ok: true,
+      repo: slug,
+      source: 'release',
+      latestVersion,
+      tagName: tagName || undefined,
+      title: rel.name || tagName || 'Latest Release',
+      notes: typeof rel.body === 'string' ? rel.body.slice(0, 600) : undefined,
+      publishedAt: rel.published_at,
+      releaseUrl: safeGitHubHref(rel.html_url),
+      apkDownloadUrl: safeGitHubHref(apkAsset?.browser_download_url),
+      apkFileName: apkAsset?.name,
+      apkSizeBytes: apkAsset?.size,
+      checkedAt: new Date().toISOString(),
+    };
+  }
+
+  // 2. Fallback to latest commit if no release exists yet
+  const comRes = await fetch(
+    `https://api.github.com/repos/${encodedOwner}/${encodedRepo}/commits?per_page=1`,
+    { headers, cache: 'no-store' }
+  );
+  if (comRes.ok) {
+    const list = (await comRes.json()) as Array<{
+      sha?: string;
+      html_url?: string;
+      commit?: {
+        message?: string;
+        author?: { date?: string };
+      };
+    }>;
+    const latest = list[0];
+    if (latest?.sha) {
+      return {
+        ok: true,
+        repo: slug,
+        source: 'commit',
+        latestCommitSha: latest.sha.slice(0, 7),
+        title: (latest.commit?.message || '').split('\n')[0].slice(0, 100),
+        publishedAt: latest.commit?.author?.date,
+        releaseUrl: safeGitHubHref(latest.html_url),
+        checkedAt: new Date().toISOString(),
+      };
+    }
+  }
+
+  return null;
+}
+
 export function useGitHubUpdate(repoInput: string, autoCheckEnabled: boolean) {
   const [info, setInfo] = useState<GitHubUpdateInfo | null>(null);
   const [checking, setChecking] = useState(false);
@@ -86,7 +169,7 @@ export function useGitHubUpdate(repoInput: string, autoCheckEnabled: boolean) {
   const checkForUpdates = useCallback(
     async (options?: { force?: boolean; revealDismissed?: boolean }) => {
       const slug = normalizeRepoSlug(repoInput);
-      if (!slug || !slug.includes('/')) {
+      if (!slug || !GITHUB_REPO_PATTERN.test(slug)) {
         if (options?.force) {
           setError('Enter a valid GitHub repo like owner/repo.');
         }
@@ -96,20 +179,37 @@ export function useGitHubUpdate(repoInput: string, autoCheckEnabled: boolean) {
       setChecking(true);
       setError('');
       try {
-        const qs = new URLSearchParams({ repo: slug });
-        if (options?.force) qs.set('force', '1');
-        const res = await fetch(`/api/github-update?${qs.toString()}`);
-        const data = (await res.json()) as GitHubUpdateInfo & { error?: string };
-        if (!res.ok || !data.ok) {
-          setError(data.error || 'Could not check GitHub updates.');
-          return;
+        let sanitized: GitHubUpdateInfo | null = null;
+
+        // Try server proxy first (web/live-backend mode)
+        try {
+          const qs = new URLSearchParams({ repo: slug });
+          if (options?.force) qs.set('force', '1');
+          const res = await fetch(`/api/github-update?${qs.toString()}`, {
+            cache: 'no-store',
+          });
+          if (res.ok) {
+            const data = (await res.json()) as GitHubUpdateInfo & { error?: string };
+            if (data?.ok) {
+              sanitized = {
+                ...data,
+                releaseUrl: safeGitHubHref(data.releaseUrl),
+                apkDownloadUrl: safeGitHubHref(data.apkDownloadUrl),
+              };
+            }
+          }
+        } catch {
+          // Local standalone Android APK has no /api/github-update — fall back to direct GitHub API
         }
 
-        const sanitized: GitHubUpdateInfo = {
-          ...data,
-          releaseUrl: safeGitHubHref(data.releaseUrl),
-          apkDownloadUrl: safeGitHubHref(data.apkDownloadUrl),
-        };
+        if (!sanitized) {
+          sanitized = await fetchGitHubUpdateDirect(slug);
+        }
+
+        if (!sanitized) {
+          setError('No public release or update found for this GitHub repo yet.');
+          return;
+        }
 
         // First time observing a commit-only repo: store as baseline so we only alert on newer commits
         if (sanitized.source === 'commit' && sanitized.latestCommitSha) {
@@ -127,7 +227,7 @@ export function useGitHubUpdate(repoInput: string, autoCheckEnabled: boolean) {
 
         setInfo(sanitized);
       } catch {
-        setError('Unable to reach update server right now.');
+        setError('Unable to reach GitHub right now. Check your internet connection.');
       } finally {
         setChecking(false);
       }

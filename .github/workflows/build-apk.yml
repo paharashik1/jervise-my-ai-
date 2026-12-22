@@ -1,4 +1,3 @@
-
 name: Build Jervise APK
 
 on:
@@ -13,6 +12,9 @@ on:
         required: false
         default: ""
   push:
+    branches:
+      - "main"
+      - "master"
     tags:
       - "v*"
 
@@ -93,7 +95,30 @@ jobs:
             fs.writeFileSync("capacitor.config.json", JSON.stringify(cfg, null, 2) + "\n");
           '
 
+      - name: Resolve release version tag
+        env:
+          INPUT_TAG: ${{ github.event.inputs.version_tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_NUM: ${{ github.run_number }}
+        run: |
+          TAG=""
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          elif [ "$REF_TYPE" = "tag" ]; then
+            TAG="$REF_NAME"
+          else
+            TAG="v1.0.${RUN_NUM}"
+          fi
+          SAFE_TAG="$(echo "$TAG" | tr -cd 'A-Za-z0-9._-')"
+          CLEAN_VER="$(echo "$SAFE_TAG" | sed 's/^[vV]//')"
+          echo "RELEASE_TAG=${SAFE_TAG}" >> "$GITHUB_ENV"
+          echo "APP_VER=${CLEAN_VER}" >> "$GITHUB_ENV"
+          echo "Building Jervise version ${SAFE_TAG} (${CLEAN_VER})"
+
       - name: Build web app (dist)
+        env:
+          VITE_APP_VERSION: ${{ env.APP_VER }}
         run: npm run build
 
       - name: Install Capacitor & add Android platform
@@ -174,45 +199,48 @@ jobs:
                   "import androidx.core.view.WindowInsetsCompat;\n" +
                   "import androidx.core.view.WindowInsetsControllerCompat;\n";
                 java = java.replace(/(package [^;]+;\s*)/, `$1\n${imports}\n`);
-                const body = `
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            WindowManager.LayoutParams lp = getWindow().getAttributes();
-            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-            getWindow().setAttributes(lp);
-        }
-        hideSystemBars();
-    }
-
-    @Override
-    public void onWindowFocusChanged(boolean hasFocus) {
-        super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) {
-            hideSystemBars();
-        }
-    }
-
-    private void hideSystemBars() {
-        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
-        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-        if (controller != null) {
-            controller.hide(WindowInsetsCompat.Type.statusBars() | WindowInsetsCompat.Type.navigationBars());
-            controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSPARENT_BARS_BY_SWIPE);
-        } else {
-            getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                | View.SYSTEM_UI_FLAG_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-            );
-        }
-    }
-`;
+                const bodyLines = [
+                  "",
+                  "    @Override",
+                  "    protected void onCreate(Bundle savedInstanceState) {",
+                  "        super.onCreate(savedInstanceState);",
+                  "        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);",
+                  "        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {",
+                  "            WindowManager.LayoutParams lp = getWindow().getAttributes();",
+                  "            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;",
+                  "            getWindow().setAttributes(lp);",
+                  "        }",
+                  "        hideSystemBars();",
+                  "    }",
+                  "",
+                  "    @Override",
+                  "    public void onWindowFocusChanged(boolean hasFocus) {",
+                  "        super.onWindowFocusChanged(hasFocus);",
+                  "        if (hasFocus) {",
+                  "            hideSystemBars();",
+                  "        }",
+                  "    }",
+                  "",
+                  "    private void hideSystemBars() {",
+                  "        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);",
+                  "        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());",
+                  "        if (controller != null) {",
+                  "            controller.hide(WindowInsetsCompat.Type.statusBars() | WindowInsetsCompat.Type.navigationBars());",
+                  "            controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSPARENT_BARS_BY_SWIPE);",
+                  "        } else {",
+                  "            getWindow().getDecorView().setSystemUiVisibility(",
+                  "                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY",
+                  "                | View.SYSTEM_UI_FLAG_FULLSCREEN",
+                  "                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION",
+                  "                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN",
+                  "                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION",
+                  "                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE",
+                  "            );",
+                  "        }",
+                  "    }",
+                  ""
+                ];
+                const body = bodyLines.join("\n");
                 java = java.replace(/\}\s*$/, `${body}\n}\n`);
                 fs.writeFileSync(mainJava, java);
                 console.log("Patched MainActivity.java for sticky immersive fullscreen.");
@@ -230,25 +258,10 @@ jobs:
           ./gradlew assembleDebug --no-daemon
 
       - name: Prepare APK artifact
-        env:
-          INPUT_TAG: ${{ github.event.inputs.version_tag }}
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
         run: |
           mkdir -p release-apk
-          TAG=""
-          if [ -n "$INPUT_TAG" ]; then
-            TAG="$INPUT_TAG"
-          elif [ "$REF_TYPE" = "tag" ]; then
-            TAG="$REF_NAME"
-          fi
-          SAFE_TAG="$(echo "$TAG" | tr -cd 'A-Za-z0-9._-')"
-          APK_NAME="jervise-debug.apk"
-          if [ -n "$SAFE_TAG" ]; then
-            APK_NAME="jervise-${SAFE_TAG}.apk"
-          fi
+          APK_NAME="jervise-${RELEASE_TAG}.apk"
           cp android/app/build/outputs/apk/debug/app-debug.apk "release-apk/${APK_NAME}"
-          echo "RELEASE_TAG=${SAFE_TAG}" >> "$GITHUB_ENV"
           echo "APK_PATH=release-apk/${APK_NAME}" >> "$GITHUB_ENV"
 
       - name: Upload APK as GitHub Actions artifact

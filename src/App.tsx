@@ -2212,12 +2212,16 @@ export default function App() {
               updateChecking={githubUpdate.checking}
               updateError={githubUpdate.error}
               hasUpdate={githubUpdate.hasUpdate}
-              onCheckUpdates={() =>
+              onCheckUpdates={() => {
+                appUpdate.checkNow();
                 void githubUpdate.checkForUpdates({
                   force: true,
                   revealDismissed: true,
-                })
-              }
+                });
+              }}
+              appUpdateAvailable={appUpdate.updateAvailable}
+              appUpdateUpdating={appUpdate.isUpdating}
+              onApplyAppUpdate={() => void appUpdate.applyUpdate()}
               voiceProfile={voiceProfile}
               onSaveVoiceProfile={(profile) => {
                 setVoiceProfile(profile);
