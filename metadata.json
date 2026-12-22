@@ -1,0 +1,6 @@
+{
+  "name": "Vayu",
+  "description": "Bilingual Hindi and English voice AI assistant with live barge-in conversation, natural speech, battery optimization, and voice-driven device controls.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
