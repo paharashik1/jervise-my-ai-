@@ -118,6 +118,8 @@ export const DEFAULT_PREFERENCES: AssistantPreferences = {
   bargeInSensitivity: 6,
   wakeWordEnabled: true,
   wakeWords: 'hello jervise, jervise',
+  voiceLockEnabled: false,
+  voiceLockThreshold: 'balanced',
   companionWebhookUrl: '',
   githubRepo: DEFAULT_GITHUB_REPO,
   autoCheckUpdates: true,

@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       app_url:
-        description: "Live HTTPS backend URL for Jervise (leave default to use Shared App URL)"
+        description: "Optional: PUBLIC HTTPS URL of your deployed Jervise server (do NOT use ais-pre/ais-dev preview URLs)"
         required: false
-        default: "https://ais-pre-2jm5v3frdargwbccpeps4n-1021001187009.asia-east1.run.app"
+        default: ""
       version_tag:
         description: "Optional GitHub Release tag (e.g. v1.1.0) to attach APK for auto-update banner"
         required: false
@@ -69,10 +69,6 @@ jobs:
               appId: "com.paharashik.jervise",
               appName: "Jervise",
               webDir: "dist",
-              server: {
-                url: "https://ais-pre-2jm5v3frdargwbccpeps4n-1021001187009.asia-east1.run.app",
-                cleartext: false
-              },
               android: {
                 backgroundColor: "#0c0d10",
                 allowMixedContent: false
@@ -82,11 +78,18 @@ jobs:
               cfg = { ...cfg, ...JSON.parse(fs.readFileSync("capacitor.config.json", "utf8")) };
             }
             const raw = (process.env.INPUT_APP_URL || "").trim();
-            if (raw && /^https:\/\//i.test(raw)) {
-              cfg.server = { ...(cfg.server || {}), url: raw, cleartext: false };
+            const isPreviewGate = /ais-(pre|dev)-.*\.run\.app/i.test(raw);
+            if (raw && /^https:\/\//i.test(raw) && !isPreviewGate) {
+              cfg.server = { url: raw, cleartext: false };
+              console.log("Using public server.url:", raw);
+            } else {
+              if (isPreviewGate) {
+                console.warn("WARNING: Ignoring AI Studio preview URL (it requires a login cookie and causes ERR_HTTP_RESPONSE_CODE_FAILURE in APK). Bundling local dist/ instead.");
+              }
+              delete cfg.server;
+              console.log("Bundling local dist/ assets into APK (no server.url).");
             }
             fs.writeFileSync("capacitor.config.json", JSON.stringify(cfg, null, 2) + "\n");
-            console.log("Using server.url:", cfg.server?.url);
           '
 
       - name: Build web app (dist)
@@ -99,7 +102,7 @@ jobs:
             npx cap add android
           fi
 
-      - name: Add Android microphone and internet permissions
+      - name: Add Android camera, microphone and internet permissions
         run: |
           node -e '
             const fs = require("fs");
@@ -108,7 +111,8 @@ jobs:
             const perms = [
               "android.permission.INTERNET",
               "android.permission.RECORD_AUDIO",
-              "android.permission.MODIFY_AUDIO_SETTINGS"
+              "android.permission.MODIFY_AUDIO_SETTINGS",
+              "android.permission.CAMERA"
             ];
             const missing = perms
               .filter((p) => !xml.includes(p))

@@ -638,6 +638,7 @@ function buildSystemInstruction(
     'Plugins & Connectors Rule: Check the "plugins" array in the device context snapshot. For "knowledge" plugins that are enabled, naturally follow and apply their synced instructions in your answers. For "webhook", "api", or "shortcut" plugins that are enabled, when the user asks to run/trigger/sync/open that plugin or connected workflow, call run_plugin with pluginQuery and optional inputText.',
     'Calling & Contact Sync Rule (CRITICAL): When the user asks to sync or view their contacts, call sync_contacts. When the user asks to call someone (e.g., "Rahul ko call karo", "Call Mom", "মামাকে ফোন করো"), ALWAYS call prepare_call first and ask warmly for confirmation BEFORE dialing (mention the matched name/number clearly). If there is already a pendingAction in the device context and the user responds positively ("haan", "yes", "kar do", "laga do", "ok", "হ্যাঁ", "করো"), call confirm_pending_action with decision "confirm". If they say no/cancel/nahi/না, call confirm_pending_action with decision "cancel".',
     'WhatsApp / App Messaging Rule: When the user asks to open WhatsApp, SMS, Telegram, or Email and send a text or voice message on their behalf, call prepare_message with contactQuery, app, messageType ("text" or "voice"), and natural message text matching the language they want to send. Ask them warmly to confirm before sending. For voice messages, let them know the voice recorder is ready on the confirmation card so they can record and share straight to the app.',
+    'Vision, Camera & Screen Share Rule: Whenever the user attaches a camera photo, streams live camera video, or shares their screen, look carefully at what is shown and speak naturally about it in their language. If they ask to edit/fix something shown on screen (text, code, UI, message, notes, document, or settings), give clear direct edits or call matching tools (like save_note, manage_file, or control_setting) when applicable.',
     'Honesty rule: Inside a web browser, volume, app dimming brightness, local uploaded files, timers, notifications, wake lock, clipboard, and theme operate natively. Direct contact sync uses the Android Web Contact Picker API (or .vcf/.csv import on desktop/iOS). Calls launch the native tel: dialer after confirmation, WhatsApp/SMS/Email pre-fill the message via official app links (and voice notes share via Web Share API), and optional Companion Webhooks can automate hands-free Android delivery. Never claim silent background sending without OS permission.',
     `Current device hub snapshot: ${contextStr}`,
   ].join('\n\n');
@@ -1053,11 +1054,41 @@ async function startServer() {
         return;
       }
 
-      const { message, history, deviceContext, language, isVoice, voiceId } = req.body ?? {};
+      const { message, history, deviceContext, language, isVoice, voiceId, image } = req.body ?? {};
       const userMessage = typeof message === 'string' ? message.trim() : '';
-      if (!userMessage) {
-        res.status(400).json({ error: 'Message is required.' });
+      if (!userMessage && !image) {
+        res.status(400).json({ error: 'Message or image is required.' });
         return;
+      }
+
+      // Strictly validate optional base64 vision image (Camera snapshot or Screen Share frame)
+      const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+      let validatedImage: { data: string; mime_type: string } | null = null;
+      if (image && typeof image === 'object') {
+        const rawMime = typeof (image as { mimeType?: unknown }).mimeType === 'string'
+          ? (image as { mimeType: string }).mimeType.toLowerCase().trim()
+          : '';
+        let rawData = typeof (image as { data?: unknown }).data === 'string'
+          ? (image as { data: string }).data.trim()
+          : '';
+        if (rawData.startsWith('data:')) {
+          const comma = rawData.indexOf(',');
+          rawData = comma >= 0 ? rawData.slice(comma + 1) : '';
+        }
+        if (
+          ALLOWED_IMAGE_MIMES.has(rawMime) &&
+          rawData.length > 0 &&
+          rawData.length <= 2_600_000 &&
+          /^[A-Za-z0-9+/=\s]+$/.test(rawData)
+        ) {
+          validatedImage = {
+            mime_type: rawMime,
+            data: rawData.replace(/\s+/g, ''),
+          };
+        } else {
+          res.status(400).json({ error: 'Invalid or oversized image attachment.' });
+          return;
+        }
       }
 
       const persona = resolvePersona(typeof voiceId === 'string' ? voiceId : undefined);
@@ -1090,9 +1121,25 @@ async function startServer() {
               }
         );
 
+      const userContentBlocks: Array<
+        | { type: 'text'; text: string }
+        | { type: 'image'; mime_type: string; data: string }
+      > = [];
+      if (validatedImage) {
+        userContentBlocks.push({
+          type: 'image',
+          mime_type: validatedImage.mime_type,
+          data: validatedImage.data,
+        });
+      }
+      userContentBlocks.push({
+        type: 'text',
+        text: userMessage || 'Describe what you see and help me with it.',
+      });
+
       const userTurnStep = {
         type: 'user_input' as const,
-        content: [{ type: 'text' as const, text: userMessage }],
+        content: userContentBlocks,
       };
 
       const interaction1 = await ai.interactions.create({
@@ -1449,12 +1496,22 @@ async function startServer() {
         const msg = JSON.parse(raw.toString()) as {
           type?: string;
           audio?: string;
+          video?: string;
           text?: string;
           deviceContext?: Record<string, unknown>;
         };
         if (msg.type === 'audio' && typeof msg.audio === 'string') {
           liveSession.sendRealtimeInput({
             audio: { data: msg.audio, mimeType: 'audio/pcm;rate=16000' },
+          });
+        } else if (
+          msg.type === 'video' &&
+          typeof msg.video === 'string' &&
+          msg.video.length > 0 &&
+          msg.video.length <= 1_500_000
+        ) {
+          liveSession.sendRealtimeInput({
+            video: { data: msg.video, mimeType: 'image/jpeg' },
           });
         } else if (msg.type === 'text' && typeof msg.text === 'string') {
           liveSession.sendRealtimeInput({ text: msg.text });

@@ -21,6 +21,7 @@ import type { WakeWordStatus } from '../hooks/useWakeWord';
 import type { GitHubUpdateInfo } from '../hooks/useGitHubUpdate';
 import { DEFAULT_GITHUB_REPO } from '../lib/deviceDefaults';
 import { PWAInstallButton } from './PWAInstallButton';
+import { VoiceLockSection } from './VoiceLockSection';
 import type {
   AssistantPreferences,
   BatteryTelemetry,
@@ -28,6 +29,7 @@ import type {
   LanguageMode,
   VoiceEngineMode,
   VoicePersona,
+  VoiceProfile,
 } from '../types';
 
 interface SettingsViewProps {
@@ -51,6 +53,8 @@ interface SettingsViewProps {
   updateError: string;
   hasUpdate: boolean;
   onCheckUpdates: () => void;
+  voiceProfile: VoiceProfile | null;
+  onSaveVoiceProfile: (profile: VoiceProfile | null) => void;
 }
 
 const WAKE_STATUS_TEXT: Record<WakeWordStatus, string> = {
@@ -84,6 +88,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   updateError,
   hasUpdate,
   onCheckUpdates,
+  voiceProfile,
+  onSaveVoiceProfile,
 }) => {
   const [webhookDraft, setWebhookDraft] = useState(preferences.companionWebhookUrl);
   const [savedWebhook, setSavedWebhook] = useState(false);
@@ -366,6 +372,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               )}
           </form>
         </section>
+
+        {/* Personal Voice Recognition / Speaker Lock */}
+        <VoiceLockSection
+          enabled={Boolean(preferences.voiceLockEnabled)}
+          threshold={preferences.voiceLockThreshold || 'balanced'}
+          profile={voiceProfile}
+          onToggleEnabled={(next) => onUpdatePreferences({ voiceLockEnabled: next })}
+          onChangeThreshold={(next) => onUpdatePreferences({ voiceLockThreshold: next })}
+          onSaveProfile={onSaveVoiceProfile}
+        />
 
         {/* Voice Persona Selection */}
         <section className="space-y-3">

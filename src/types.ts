@@ -117,6 +117,22 @@ export interface BatteryTelemetry {
   supported: boolean;
 }
 
+export type VoiceLockThreshold = 'relaxed' | 'balanced' | 'strict';
+
+export interface VoiceProfile {
+  label: string;
+  bands: number[]; // 16 normalized log-energy spectral bands (100Hz - 4000Hz)
+  pitchMean: number; // normalized vocal pitch proxy (Hz)
+  centroidMean: number; // normalized spectral centroid (0..1)
+  samples: number;
+  createdAt: string;
+}
+
+export interface VisionImagePayload {
+  data: string; // raw base64 without data: prefix
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+}
+
 export interface AssistantPreferences {
   voiceId: string;
   language: LanguageMode;
@@ -125,6 +141,8 @@ export interface AssistantPreferences {
   bargeInSensitivity: number; // 1 (less sensitive) - 10 (very sensitive)
   wakeWordEnabled: boolean;
   wakeWords: string; // comma-separated custom phrases, default "hello jervise, jervise"
+  voiceLockEnabled: boolean;
+  voiceLockThreshold: VoiceLockThreshold;
   companionWebhookUrl: string;
   githubRepo: string; // owner/repo for GitHub auto-update checks
   autoCheckUpdates: boolean;

@@ -14,6 +14,7 @@ import { DEFAULT_PLUGINS } from './lib/pluginTemplates';
 import { useVoiceAssistant } from './hooks/useVoiceAssistant';
 import { useWakeWord } from './hooks/useWakeWord';
 import { useGitHubUpdate } from './hooks/useGitHubUpdate';
+import { loadVoiceProfile, saveVoiceProfile } from './lib/voicePrint';
 import {
   buildCallUri,
   buildMessageUri,
@@ -54,7 +55,9 @@ import type {
   PendingAction,
   PluginEntry,
   ToolCallPayload,
+  VisionImagePayload,
   VoicePersona,
+  VoiceProfile,
 } from './types';
 
 const STORAGE_KEYS = {
@@ -183,6 +186,9 @@ export default function App() {
   // Session-only auth tokens kept strictly in memory (never written to localStorage)
   const [pluginTokens, setPluginTokens] = useState<Record<string, string>>({});
   const [voices, setVoices] = useState<VoicePersona[]>(DEFAULT_VOICES);
+  const [voiceProfile, setVoiceProfile] = useState<VoiceProfile | null>(() =>
+    loadVoiceProfile()
+  );
 
   const [isSending, setIsSending] = useState(false);
   const [chatError, setChatError] = useState('');
@@ -1380,17 +1386,18 @@ export default function App() {
     [activeConversation.id]
   );
 
-  // Send text turn to /api/chat and run returned tool calls
+  // Send text (and optional camera/screen image) turn to /api/chat and run returned tool calls
   const sendChatTurn = useCallback(
-    async (text: string, isVoice = false) => {
+    async (text: string, isVoice = false, image?: VisionImagePayload | null) => {
       const trimmed = text.trim();
-      if (!trimmed) return { reply: '', actions: [] as ExecutedAction[] };
+      if (!trimmed && !image) return { reply: '', actions: [] as ExecutedAction[] };
+      const displayText = trimmed || 'Shared image';
 
       setChatError('');
 
       // Fast, deterministic confirmation when a call/message awaits user's yes/no reply
       const activePending = pendingActionRef.current;
-      if (activePending) {
+      if (activePending && trimmed) {
         const decision = detectConfirmationReply(trimmed);
         if (decision) {
           const acts = executeToolCalls([
@@ -1416,7 +1423,7 @@ export default function App() {
       const userMsg: ChatMessage = {
         id: makeId('msg'),
         role: 'user',
-        text: trimmed,
+        text: displayText,
         timestamp: new Date().toISOString(),
         isVoice,
       };
@@ -1431,7 +1438,7 @@ export default function App() {
           if (c.id !== activeConversation.id) return c;
           return {
             ...c,
-            title: c.messages.length === 0 ? trimmed.slice(0, 40) : c.title,
+            title: c.messages.length === 0 ? displayText.slice(0, 40) : c.title,
             updatedAt: userMsg.timestamp,
             messages: [...c.messages, userMsg],
           };
@@ -1444,6 +1451,7 @@ export default function App() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             message: trimmed,
+            image: image || undefined,
             history: historySnapshot,
             deviceContext: deviceContextRef.current,
             language: preferences.language,
@@ -1511,13 +1519,14 @@ export default function App() {
 
   const voice = useVoiceAssistant({
     preferences,
+    voiceProfile,
     volume: settings.volume,
     batterySaver: settings.batterySaver,
     deviceContextRef,
     onExecuteTools: executeToolCalls,
     onTurnMessages: (u, a, acts) => appendTurnToConversation(u, a, acts, undefined, true),
-    onSendTextChat: async (t, isV) => {
-      const r = await sendChatTurn(t, isV);
+    onSendTextChat: async (t, isV, img) => {
+      const r = await sendChatTurn(t, isV, img);
       return { reply: r.reply, actions: r.actions };
     },
   });
@@ -1568,9 +1577,9 @@ export default function App() {
   );
 
   const handleChatSend = useCallback(
-    async (text: string) => {
+    async (text: string, image?: VisionImagePayload | null) => {
       try {
-        const result = await sendChatTurn(text, false);
+        const result = await sendChatTurn(text, false, image);
         if (preferences.autoSpeakReplies && result.reply && !voice.isVoiceModeOpen) {
           void voice.speakText(result.reply, { messageId: result.assistantMsgId });
         }
@@ -1944,7 +1953,7 @@ export default function App() {
               }
               onConfirmPendingAction={handleConfirmPendingCard}
               onCancelPendingAction={handleCancelPendingCard}
-              onSendMessage={(t) => void handleChatSend(t)}
+              onSendMessage={(t, img) => void handleChatSend(t, img)}
               onOpenVoiceMode={() => void voice.openVoiceMode()}
               onSpeakMessage={(id, text) => void voice.speakText(text, { messageId: id })}
               onStopSpeaking={voice.stopTtsPlayback}
@@ -2145,6 +2154,12 @@ export default function App() {
                   revealDismissed: true,
                 })
               }
+              voiceProfile={voiceProfile}
+              onSaveVoiceProfile={(profile) => {
+                setVoiceProfile(profile);
+                saveVoiceProfile(profile);
+                showToast(profile ? 'Voiceprint saved' : 'Voiceprint removed');
+              }}
             />
           )}
         </main>
@@ -2196,6 +2211,13 @@ export default function App() {
           setPreviewingVoiceId(null);
         }}
         onSendText={(t) => void voice.sendVoiceModeText(t)}
+        voiceLockStatus={voice.voiceLockStatus}
+        visionMode={voice.visionMode}
+        visionStream={voice.visionStream}
+        onStartCamera={() => void voice.startCameraVision()}
+        onStartScreen={() => void voice.startScreenVision()}
+        onStopVision={voice.stopVision}
+        onFlipCamera={() => void voice.flipCamera()}
       />
 
       {/* Quiet transient toast */}

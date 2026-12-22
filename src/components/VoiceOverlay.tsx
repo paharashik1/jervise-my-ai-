@@ -1,13 +1,19 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowUp,
+  Camera,
   ChevronDown,
   Hand,
   Mic,
   MicOff,
   Minimize2,
+  MonitorOff,
+  MonitorUp,
   Play,
+  ShieldCheck,
   Square,
+  SwitchCamera,
+  VideoOff,
   X,
 } from 'lucide-react';
 import type { MessageAppType, PendingAction, VoicePersona, VoiceState } from '../types';
@@ -31,12 +37,19 @@ interface VoiceOverlayProps {
   errorMessage: string;
   lastActionBanner: string;
   batterySaver: boolean;
+  voiceLockStatus: 'off' | 'ready' | 'verified' | 'blocked';
+  visionMode: 'off' | 'camera' | 'screen';
+  visionStream: MediaStream | null;
   pendingAction: PendingAction | null;
   onUpdatePendingText: (text: string) => void;
   onUpdatePendingPhone: (phone: string) => void;
   onUpdatePendingApp: (app: MessageAppType) => void;
   onConfirmPendingAction: (extra?: { voiceBlobUrl?: string }) => void;
   onCancelPendingAction: () => void;
+  onStartCamera: () => void;
+  onStartScreen: () => void;
+  onStopVision: () => void;
+  onFlipCamera: () => void;
   onClose: () => void;
   onMinimize: () => void;
   onRestore: () => void;
@@ -72,12 +85,19 @@ export const VoiceOverlay: React.FC<VoiceOverlayProps> = ({
   errorMessage,
   lastActionBanner,
   batterySaver,
+  voiceLockStatus,
+  visionMode,
+  visionStream,
   pendingAction,
   onUpdatePendingText,
   onUpdatePendingPhone,
   onUpdatePendingApp,
   onConfirmPendingAction,
   onCancelPendingAction,
+  onStartCamera,
+  onStartScreen,
+  onStopVision,
+  onFlipCamera,
   onClose,
   onMinimize,
   onRestore,
@@ -91,11 +111,22 @@ export const VoiceOverlay: React.FC<VoiceOverlayProps> = ({
 }) => {
   const [quickInput, setQuickInput] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null);
 
   // Reset picker when overlay closes
   useEffect(() => {
     if (!isOpen) setPickerOpen(false);
   }, [isOpen]);
+
+  // Attach live camera/screen MediaStream to preview element
+  useEffect(() => {
+    const vid = previewVideoRef.current;
+    if (!vid) return;
+    vid.srcObject = visionStream;
+    if (visionStream) {
+      void vid.play().catch(() => {});
+    }
+  }, [visionStream, isMinimized, isOpen]);
 
   if (!isOpen) return null;
 
@@ -192,7 +223,7 @@ export const VoiceOverlay: React.FC<VoiceOverlayProps> = ({
         </div>
       </div>
 
-      {/* Center Ultron neural brain visualizer & live transcript */}
+      {/* Center Ultron neural brain visualizer / live vision feed & live transcript */}
       <div className="relative flex-1 flex flex-col items-center justify-center px-6 text-center min-h-0 overflow-hidden">
         {lastActionBanner && (
           <div className="mb-3 rounded-xl border border-amber-500/35 bg-amber-500/12 px-4 py-2 text-xs font-medium text-amber-200">
@@ -200,21 +231,93 @@ export const VoiceOverlay: React.FC<VoiceOverlayProps> = ({
           </div>
         )}
 
-        <UltronMindCanvas
-          voiceState={voiceState}
-          audioLevel={audioLevel}
-          batterySaver={batterySaver}
-          onClick={() => {
-            if (voiceState === 'speaking') onInterrupt();
-          }}
-        />
+        {visionMode !== 'off' && visionStream ? (
+          <div className="mb-3 flex flex-col items-center gap-3 w-full max-w-md">
+            <div className="relative w-full aspect-video max-h-[260px] overflow-hidden rounded-2xl border border-amber-500/40 bg-black shadow-2xl">
+              <video
+                ref={previewVideoRef}
+                muted
+                playsInline
+                autoPlay
+                className={`h-full w-full ${
+                  visionMode === 'screen' ? 'object-contain' : 'object-cover'
+                }`}
+              />
+              <div className="absolute left-3 top-3 rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-medium text-amber-200 backdrop-blur-sm">
+                {visionMode === 'camera' ? 'Live Camera' : 'Sharing Screen'}
+              </div>
+              <div className="absolute right-2.5 top-2.5 flex items-center gap-1.5">
+                {visionMode === 'camera' && (
+                  <button
+                    type="button"
+                    onClick={onFlipCamera}
+                    aria-label="Flip camera"
+                    title="Switch front/back camera"
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-black/70 text-zinc-100 hover:bg-black/90 transition-colors"
+                  >
+                    <SwitchCamera className="h-4 w-4" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onStopVision}
+                  aria-label="Stop vision"
+                  title="Stop sharing"
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-black/70 text-rose-300 hover:bg-rose-600 hover:text-white transition-colors"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="h-[88px] w-[88px]">
+              <UltronMindCanvas
+                voiceState={voiceState}
+                audioLevel={audioLevel}
+                batterySaver={batterySaver}
+                compact
+                onClick={() => {
+                  if (voiceState === 'speaking') onInterrupt();
+                }}
+              />
+            </div>
+          </div>
+        ) : (
+          <UltronMindCanvas
+            voiceState={voiceState}
+            audioLevel={audioLevel}
+            batterySaver={batterySaver}
+            onClick={() => {
+              if (voiceState === 'speaking') onInterrupt();
+            }}
+          />
+        )}
 
         <div className="mt-2 text-sm font-medium text-amber-100/90">
           {isMuted ? 'Microphone muted' : STATE_LABELS[voiceState]}
         </div>
 
-        <div className="mt-1 text-xs text-zinc-400">
-          {activeVoice.name} · {activeVoice.styleLabel} · {batterySaver ? 'Eco FPS' : 'Standard'}
+        <div className="mt-1 flex flex-wrap items-center justify-center gap-x-2 text-xs text-zinc-400">
+          <span>
+            {activeVoice.name} · {activeVoice.styleLabel} · {batterySaver ? 'Eco FPS' : 'Standard'}
+          </span>
+          {voiceLockStatus !== 'off' && (
+            <span
+              className={`inline-flex items-center gap-1 ${
+                voiceLockStatus === 'blocked'
+                  ? 'text-rose-400'
+                  : voiceLockStatus === 'verified'
+                    ? 'text-teal-400'
+                    : 'text-amber-300/80'
+              }`}
+            >
+              · <ShieldCheck className="h-3 w-3" />
+              {voiceLockStatus === 'blocked'
+                ? 'Other voice ignored'
+                : voiceLockStatus === 'verified'
+                  ? 'Voice verified'
+                  : 'Voice Lock ON'}
+            </span>
+          )}
         </div>
 
         <div className="mt-4 min-h-[72px] max-w-xl space-y-2">
@@ -275,12 +378,13 @@ export const VoiceOverlay: React.FC<VoiceOverlayProps> = ({
           </button>
         </form>
 
-        <div className="flex items-center justify-center gap-4">
+        <div className="flex flex-wrap items-center justify-center gap-3">
           <button
             type="button"
             onClick={onToggleMute}
             aria-label={isMuted ? 'Unmute microphone' : 'Mute microphone'}
-            className={`flex h-14 w-14 items-center justify-center rounded-full border transition-colors ${
+            title={isMuted ? 'Unmute mic' : 'Mute mic'}
+            className={`flex h-13 w-13 items-center justify-center rounded-full border transition-colors ${
               isMuted
                 ? 'bg-rose-600 border-rose-600 text-white hover:bg-rose-700'
                 : 'bg-white/[0.08] border-white/15 text-white hover:bg-white/[0.14]'
@@ -289,11 +393,49 @@ export const VoiceOverlay: React.FC<VoiceOverlayProps> = ({
             {isMuted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
           </button>
 
+          <button
+            type="button"
+            onClick={() => {
+              if (visionMode === 'camera') onStopVision();
+              else onStartCamera();
+            }}
+            aria-label={visionMode === 'camera' ? 'Stop camera vision' : 'Show camera to Jervise'}
+            title={visionMode === 'camera' ? 'Turn off camera' : 'Open camera & show Jervise'}
+            className={`flex h-13 w-13 items-center justify-center rounded-full border transition-colors ${
+              visionMode === 'camera'
+                ? 'bg-amber-500 border-amber-400 text-zinc-950 hover:bg-amber-400'
+                : 'bg-white/[0.08] border-white/15 text-white hover:bg-white/[0.14]'
+            }`}
+          >
+            {visionMode === 'camera' ? <VideoOff className="h-5 w-5" /> : <Camera className="h-5 w-5" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (visionMode === 'screen') onStopVision();
+              else onStartScreen();
+            }}
+            aria-label={visionMode === 'screen' ? 'Stop screen share' : 'Share screen with Jervise'}
+            title={visionMode === 'screen' ? 'Stop sharing screen' : 'Share screen for help or editing'}
+            className={`flex h-13 w-13 items-center justify-center rounded-full border transition-colors ${
+              visionMode === 'screen'
+                ? 'bg-amber-500 border-amber-400 text-zinc-950 hover:bg-amber-400'
+                : 'bg-white/[0.08] border-white/15 text-white hover:bg-white/[0.14]'
+            }`}
+          >
+            {visionMode === 'screen' ? (
+              <MonitorOff className="h-5 w-5" />
+            ) : (
+              <MonitorUp className="h-5 w-5" />
+            )}
+          </button>
+
           {voiceState === 'speaking' && (
             <button
               type="button"
               onClick={onInterrupt}
-              className="inline-flex h-14 items-center gap-2 rounded-full bg-amber-400 px-6 text-sm font-semibold text-zinc-950 hover:bg-amber-300 transition-colors"
+              className="inline-flex h-13 items-center gap-2 rounded-full bg-amber-400 px-5 text-sm font-semibold text-zinc-950 hover:bg-amber-300 transition-colors"
             >
               <Hand className="h-4 w-4" />
               <span>Interrupt</span>
@@ -303,7 +445,7 @@ export const VoiceOverlay: React.FC<VoiceOverlayProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-14 items-center gap-2 rounded-full bg-rose-600/15 border border-rose-500/35 px-6 text-sm font-medium text-rose-300 hover:bg-rose-600/25 transition-colors"
+            className="inline-flex h-13 items-center gap-2 rounded-full bg-rose-600/15 border border-rose-500/35 px-5 text-sm font-medium text-rose-300 hover:bg-rose-600/25 transition-colors"
           >
             <X className="h-4 w-4" />
             <span>End</span>

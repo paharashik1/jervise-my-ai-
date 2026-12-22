@@ -2,10 +2,6 @@
   "appId": "com.paharashik.jervise",
   "appName": "Jervise",
   "webDir": "dist",
-  "server": {
-    "url": "https://ais-pre-2jm5v3frdargwbccpeps4n-1021001187009.asia-east1.run.app",
-    "cleartext": false
-  },
   "android": {
     "backgroundColor": "#0c0d10",
     "allowMixedContent": false
