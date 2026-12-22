@@ -87,17 +87,42 @@ export class PcmPlaybackQueue {
 
   private ensureContext(): AudioContext {
     if (!this.ctx || this.ctx.state === 'closed') {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      this.ctx = new AudioCtx({ sampleRate: 24000 });
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      try {
+        this.ctx = new AudioCtx({ sampleRate: 24000 });
+      } catch {
+        // Some Android WebViews reject forced sampleRate — default rate auto-resamples 24kHz buffers
+        this.ctx = new AudioCtx();
+      }
       this.gainNode = this.ctx.createGain();
       this.gainNode.gain.value = this.volume;
       this.gainNode.connect(this.ctx.destination);
       this.nextStartTime = this.ctx.currentTime;
     }
     if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+      void this.ctx.resume().catch(() => {});
     }
     return this.ctx;
+  }
+
+  /** Must be called inside a user tap/click gesture on Android/iOS so audio output is unlocked. */
+  unlock() {
+    try {
+      const ctx = this.ensureContext();
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {});
+      }
+      // Play a 1-sample silent buffer to firmly unlock the hardware output channel on mobile
+      const silent = ctx.createBuffer(1, 1, ctx.sampleRate);
+      const src = ctx.createBufferSource();
+      src.buffer = silent;
+      src.connect(this.gainNode || ctx.destination);
+      src.start(0);
+    } catch {
+      // ignore if audio unavailable
+    }
   }
 
   setVolume(vol01: number) {

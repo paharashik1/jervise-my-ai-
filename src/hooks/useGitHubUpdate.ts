@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { APP_VERSION } from '../lib/deviceDefaults';
+import { apiUrl, isLocalApkWithoutBackend } from '../lib/apiBase';
 
 export interface GitHubUpdateInfo {
   ok: boolean;
@@ -181,25 +182,28 @@ export function useGitHubUpdate(repoInput: string, autoCheckEnabled: boolean) {
       try {
         let sanitized: GitHubUpdateInfo | null = null;
 
-        // Try server proxy first (web/live-backend mode)
-        try {
-          const qs = new URLSearchParams({ repo: slug });
-          if (options?.force) qs.set('force', '1');
-          const res = await fetch(`/api/github-update?${qs.toString()}`, {
-            cache: 'no-store',
-          });
-          if (res.ok) {
-            const data = (await res.json()) as GitHubUpdateInfo & { error?: string };
-            if (data?.ok) {
-              sanitized = {
-                ...data,
-                releaseUrl: safeGitHubHref(data.releaseUrl),
-                apkDownloadUrl: safeGitHubHref(data.apkDownloadUrl),
-              };
+        // Try server proxy first when connected to a backend (web/live-backend mode)
+        if (!isLocalApkWithoutBackend()) {
+          try {
+            const qs = new URLSearchParams({ repo: slug });
+            if (options?.force) qs.set('force', '1');
+            const res = await fetch(apiUrl(`/api/github-update?${qs.toString()}`), {
+              cache: 'no-store',
+            });
+            const ct = res.headers.get('content-type') || '';
+            if (res.ok && ct.includes('application/json')) {
+              const data = (await res.json()) as GitHubUpdateInfo & { error?: string };
+              if (data?.ok) {
+                sanitized = {
+                  ...data,
+                  releaseUrl: safeGitHubHref(data.releaseUrl),
+                  apkDownloadUrl: safeGitHubHref(data.apkDownloadUrl),
+                };
+              }
             }
+          } catch {
+            // Fall back directly to GitHub public REST API
           }
-        } catch {
-          // Local standalone Android APK has no /api/github-update — fall back to direct GitHub API
         }
 
         if (!sanitized) {

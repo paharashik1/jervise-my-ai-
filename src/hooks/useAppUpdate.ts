@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { registerSW } from 'virtual:pwa-register';
+import { apiUrl, isLocalApkWithoutBackend } from '../lib/apiBase';
 
 const CHECK_INTERVAL_MS = 2 * 60 * 1000;
 
@@ -15,9 +16,12 @@ export function useAppUpdate() {
   const needsSwRefreshRef = useRef(false);
 
   const checkServerVersion = useCallback(async () => {
+    if (isLocalApkWithoutBackend()) return;
     try {
-      const res = await fetch('/api/app-version', { cache: 'no-store' });
+      const res = await fetch(apiUrl('/api/app-version'), { cache: 'no-store' });
       if (!res.ok) return;
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) return;
       const data = (await res.json()) as {
         ok?: boolean;
         version?: string;

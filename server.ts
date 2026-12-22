@@ -690,6 +690,28 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '6mb' }));
 
+  // Allow Capacitor Android/iOS WebView origins when a deployed server is connected from an APK
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (
+      origin &&
+      (origin === 'https://localhost' ||
+        origin === 'http://localhost' ||
+        origin === 'capacitor://localhost' ||
+        origin === 'ionic://localhost')
+    ) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
+    }
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
   const serverBootId = `${Date.now()}`;
   let appPkgVersion = '1.0.0';
   try {

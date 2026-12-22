@@ -18,6 +18,11 @@ import { useGitHubUpdate } from './hooks/useGitHubUpdate';
 import { useAppUpdate } from './hooks/useAppUpdate';
 import { loadVoiceProfile, saveVoiceProfile } from './lib/voicePrint';
 import {
+  apiUrl,
+  isLocalApkWithoutBackend,
+  MISSING_BACKEND_MESSAGE,
+} from './lib/apiBase';
+import {
   buildCallUri,
   buildMessageUri,
   dedupeContacts,
@@ -350,8 +355,12 @@ export default function App() {
 
   // Fetch curated voice metadata from server
   useEffect(() => {
-    fetch('/api/voices')
-      .then((r) => (r.ok ? r.json() : null))
+    if (isLocalApkWithoutBackend()) return;
+    fetch(apiUrl('/api/voices'))
+      .then((r) => {
+        const ct = r.headers.get('content-type') || '';
+        return r.ok && ct.includes('application/json') ? r.json() : null;
+      })
       .then((data: { voices?: VoicePersona[] } | null) => {
         if (data?.voices && data.voices.length > 0) {
           setVoices(data.voices);
@@ -633,7 +642,10 @@ export default function App() {
       }
 
       try {
-        const res = await fetch('/api/plugins/execute', {
+        if (isLocalApkWithoutBackend()) {
+          return { ok: false, statusText: 'Connect a Backend Server URL in Settings first.' };
+        }
+        const res = await fetch(apiUrl('/api/plugins/execute'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1486,7 +1498,10 @@ export default function App() {
       );
 
       try {
-        const res = await fetch('/api/chat', {
+        if (isLocalApkWithoutBackend()) {
+          throw new Error(MISSING_BACKEND_MESSAGE);
+        }
+        const res = await fetch(apiUrl('/api/chat'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1499,6 +1514,11 @@ export default function App() {
             voiceId: activeVoice.id,
           }),
         });
+
+        const ct = res.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) {
+          throw new Error(MISSING_BACKEND_MESSAGE);
+        }
 
         const data = (await res.json()) as {
           reply?: string;
@@ -1830,24 +1850,24 @@ export default function App() {
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Clean single-row top header */}
-        <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-[#111214] px-4 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
+        {/* Clean single-row top header with larger colorful card buttons */}
+        <header className="flex h-16 sm:h-[72px] shrink-0 items-center justify-between gap-3 border-b border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-[#111214] px-3 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={() => setMobileSidebarOpen(true)}
               aria-label="Open menu"
-              className="flex md:hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              className="flex md:hidden h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl border border-indigo-500/35 bg-gradient-to-br from-indigo-500/15 to-blue-500/10 text-indigo-700 dark:text-indigo-300 shadow-sm hover:from-indigo-500/25 hover:to-blue-500/20 transition-all active:scale-95"
             >
               <Menu className="h-5 w-5" />
             </button>
-            <span className="truncate text-sm font-medium text-zinc-800 dark:text-zinc-200">
+            <span className="hidden sm:inline truncate text-sm sm:text-base font-semibold text-zinc-800 dark:text-zinc-100">
               {headerTitle}
             </span>
           </div>
 
-          <div className="relative flex shrink-0 items-center gap-2">
-            {/* Compact Wake-Word Standby toggle (Android only) */}
+          <div className="relative flex shrink-0 items-center gap-2 sm:gap-2.5">
+            {/* Colorful Wake-Word Standby card (Android only) */}
             {wakeWord.isAndroid && (
               <button
                 type="button"
@@ -1872,16 +1892,16 @@ export default function App() {
                     : 'Enable trigger word standby'
                 }
                 aria-label="Toggle trigger word standby"
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                className={`inline-flex h-10 sm:h-11 items-center gap-2 rounded-xl border px-3 sm:px-3.5 text-xs sm:text-sm font-semibold shadow-sm transition-all active:scale-95 whitespace-nowrap shrink-0 ${
                   preferences.wakeWordEnabled && wakeWord.status === 'listening'
-                    ? 'border-teal-600/40 bg-teal-600/10 text-teal-700 dark:text-teal-300'
-                    : 'border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                    ? 'border-emerald-500/50 bg-gradient-to-br from-emerald-500/25 to-teal-500/15 text-emerald-700 dark:text-emerald-200'
+                    : 'border-rose-500/35 bg-gradient-to-br from-rose-500/15 to-pink-500/10 text-rose-700 dark:text-rose-200 hover:from-rose-500/25'
                 }`}
               >
                 {preferences.wakeWordEnabled ? (
-                  <Mic className="h-3.5 w-3.5" />
+                  <Mic className="h-4 w-4" />
                 ) : (
-                  <MicOff className="h-3.5 w-3.5" />
+                  <MicOff className="h-4 w-4" />
                 )}
                 <span className="hidden xl:inline">
                   {preferences.wakeWordEnabled
@@ -1897,12 +1917,12 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setHeaderVoiceMenuOpen((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex h-10 sm:h-11 items-center gap-1.5 sm:gap-2 rounded-xl border border-violet-500/40 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/15 px-3 sm:px-4 text-xs sm:text-sm font-semibold text-violet-800 dark:text-violet-200 shadow-sm hover:from-violet-500/30 hover:to-fuchsia-500/25 transition-all active:scale-95 whitespace-nowrap shrink-0"
                 title="Change voice style"
               >
                 <span>{activeVoice.name}</span>
-                <span className="hidden lg:inline text-zinc-400">· {activeVoice.styleLabel}</span>
-                <ChevronDown className="h-3.5 w-3.5 text-zinc-400" />
+                <span className="hidden lg:inline font-normal opacity-80">· {activeVoice.styleLabel}</span>
+                <ChevronDown className="h-4 w-4 opacity-80" />
               </button>
 
               {headerVoiceMenuOpen && (
@@ -1951,12 +1971,12 @@ export default function App() {
               onClick={() => void handleToggleFullscreen()}
               title={isFullscreen ? 'Exit full screen' : 'Full screen'}
               aria-label={isFullscreen ? 'Exit full screen' : 'Enter full screen'}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+              className="inline-flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl border border-sky-500/40 bg-gradient-to-br from-sky-500/20 to-cyan-500/15 text-sky-700 dark:text-sky-200 shadow-sm hover:from-sky-500/30 hover:to-cyan-500/25 transition-all active:scale-95"
             >
               {isFullscreen ? (
-                <Minimize2 className="h-3.5 w-3.5" />
+                <Minimize2 className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
               ) : (
-                <Maximize2 className="h-3.5 w-3.5" />
+                <Maximize2 className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
               )}
             </button>
 
@@ -1964,9 +1984,9 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleNewChat}
-                className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
+                className="hidden sm:inline-flex h-11 items-center gap-2 rounded-xl border border-amber-500/40 bg-gradient-to-br from-amber-500/20 to-orange-500/15 px-4 text-sm font-semibold text-amber-800 dark:text-amber-200 shadow-sm hover:from-amber-500/30 hover:to-orange-500/25 transition-all active:scale-95 whitespace-nowrap shrink-0"
               >
-                <Plus className="h-3.5 w-3.5" />
+                <Plus className="h-4 w-4" />
                 <span>New Chat</span>
               </button>
             )}
@@ -1976,9 +1996,9 @@ export default function App() {
                 setIsVoiceMinimized(false);
                 void voice.openVoiceMode();
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-teal-700 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex h-10 sm:h-11 items-center gap-2 rounded-xl border border-emerald-400/40 bg-gradient-to-r from-teal-600 to-emerald-500 px-3.5 sm:px-5 text-xs sm:text-sm font-semibold text-white shadow-md shadow-teal-600/25 hover:from-teal-500 hover:to-emerald-400 transition-all active:scale-95 whitespace-nowrap shrink-0"
             >
-              <AudioLines className="h-3.5 w-3.5" />
+              <AudioLines className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
               <span>Voice Mode</span>
             </button>
           </div>

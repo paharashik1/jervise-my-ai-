@@ -11,6 +11,12 @@ import {
   getVoiceLockThresholdValue,
   scoreVoiceMatch,
 } from '../lib/voicePrint';
+import {
+  apiUrl,
+  isLocalApkWithoutBackend,
+  liveWsUrl,
+  MISSING_BACKEND_MESSAGE,
+} from '../lib/apiBase';
 import type {
   AssistantPreferences,
   ExecutedAction,
@@ -357,7 +363,10 @@ export function useVoiceAssistant({
       });
 
       try {
-        const res = await fetch('/api/tts', {
+        if (isLocalApkWithoutBackend()) {
+          throw new Error(MISSING_BACKEND_MESSAGE);
+        }
+        const res = await fetch(apiUrl('/api/tts'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: controller.signal,
@@ -368,9 +377,15 @@ export function useVoiceAssistant({
           }),
         });
 
+        const ct = res.headers.get('content-type') || '';
         if (!res.ok) {
-          const data = (await res.json().catch(() => ({}))) as { error?: string };
+          const data = ct.includes('application/json')
+            ? ((await res.json().catch(() => ({}))) as { error?: string })
+            : {};
           throw new Error(data.error || 'Voice synthesis failed.');
+        }
+        if (!ct.includes('application/json')) {
+          throw new Error(MISSING_BACKEND_MESSAGE);
         }
 
         const data = (await res.json()) as { audioBase64: string; mimeType?: string };
@@ -720,7 +735,13 @@ export function useVoiceAssistant({
 
     rec.onerror = (event: { error: string }) => {
       if (event.error === 'not-allowed') {
-        setErrorMessage('Microphone permission denied. Please allow mic access in your browser.');
+        setErrorMessage('Microphone permission denied. Please allow mic access in your phone settings.');
+      } else if (event.error === 'network') {
+        setErrorMessage(
+          isLocalApkWithoutBackend()
+            ? MISSING_BACKEND_MESSAGE
+            : 'Speech recognition needs a live internet connection inside WebView. Check your connection or type below.'
+        );
       } else if (event.error !== 'no-speech' && event.error !== 'aborted') {
         setErrorMessage(`Voice input issue: ${event.error}`);
       }
@@ -738,13 +759,10 @@ export function useVoiceAssistant({
             !isMutedRef.current &&
             voiceStateRef.current === 'listening'
           ) {
-            try {
-              rec.start();
-            } catch {
-              // ignore restart race
-            }
+            // Recreate a fresh SpeechRecognition instance (re-calling start() on the old instance breaks on Android)
+            startTtsRecognitionRef.current();
           }
-        }, 180);
+        }, 220);
       }
     };
 
@@ -768,7 +786,12 @@ export function useVoiceAssistant({
     setUserCaption('');
     setAssistantCaption('');
     setVoiceState('listening');
-    await startBargeInMonitor();
+    const isAndroidUa =
+      typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent || '');
+    // Avoid dual-mic lock on Android where getUserMedia blocks SpeechRecognition from receiving audio
+    if (!isAndroidUa) {
+      await startBargeInMonitor();
+    }
     startTtsRecognition();
   }, [startBargeInMonitor, startTtsRecognition, teardownLiveSession]);
 
@@ -806,6 +829,8 @@ export function useVoiceAssistant({
     } else {
       pcmQueueRef.current.setVolume(volumeRef.current / 100);
     }
+    // Unlock audio output immediately inside the user gesture for Android/iOS
+    pcmQueueRef.current.unlock();
 
     let micStream: MediaStream;
     try {
@@ -823,11 +848,14 @@ export function useVoiceAssistant({
       return;
     }
 
+    if (isLocalApkWithoutBackend()) {
+      setErrorMessage(MISSING_BACKEND_MESSAGE);
+      setVoiceState('idle');
+      return;
+    }
+
     const chosenVoice = overrideVoiceId || prefsRef.current.voiceId;
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/live?voice=${encodeURIComponent(
-      chosenVoice
-    )}&language=${encodeURIComponent(prefsRef.current.language)}`;
+    const wsUrl = liveWsUrl(chosenVoice, prefsRef.current.language);
 
     let didOpen = false;
     let fellBack = false;
@@ -874,6 +902,9 @@ export function useVoiceAssistant({
           const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
           const micCtx = new AudioCtx();
           micAudioCtxRef.current = micCtx;
+          if (micCtx.state === 'suspended') {
+            void micCtx.resume().catch(() => {});
+          }
           const source = micCtx.createMediaStreamSource(micStream);
           const lockAnalyser = micCtx.createAnalyser();
           lockAnalyser.fftSize = 1024;
@@ -1006,6 +1037,27 @@ export function useVoiceAssistant({
       isVoiceModeRef.current = true;
       setIsMuted(false);
       isMutedRef.current = false;
+      // Pre-unlock audio output synchronously within the user tap gesture (critical on Android/iOS)
+      if (!pcmQueueRef.current) {
+        pcmQueueRef.current = new PcmPlaybackQueue({
+          volume: volumeRef.current / 100,
+          onSpeakingChange: (speaking) => {
+            if (!isVoiceModeRef.current) return;
+            setVoiceState((prev) => {
+              if (speaking) return 'speaking';
+              if (prev === 'speaking') return 'listening';
+              return prev;
+            });
+            updateMediaSession('Jervise Live Conversation', speaking ? 'playing' : 'paused');
+          },
+          onLevel: (lvl) => {
+            if (voiceStateRef.current === 'speaking') {
+              setAudioLevel(lvl);
+            }
+          },
+        });
+      }
+      pcmQueueRef.current.unlock();
       const engine = overrideEngine || prefsRef.current.voiceEngine;
       if (engine === 'live') {
         await startLiveVoiceMode();

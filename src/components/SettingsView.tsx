@@ -20,6 +20,7 @@ import {
 import type { WakeWordStatus } from '../hooks/useWakeWord';
 import type { GitHubUpdateInfo } from '../hooks/useGitHubUpdate';
 import { DEFAULT_GITHUB_REPO } from '../lib/deviceDefaults';
+import { getBackendUrl, saveBackendUrl } from '../lib/apiBase';
 import { PWAInstallButton } from './PWAInstallButton';
 import { VoiceLockSection } from './VoiceLockSection';
 import type {
@@ -107,6 +108,51 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     preferences.githubRepo || DEFAULT_GITHUB_REPO
   );
   const [savedRepo, setSavedRepo] = useState(false);
+  const [backendDraft, setBackendDraft] = useState(() => getBackendUrl());
+  const [backendStatus, setBackendStatus] = useState<{
+    kind: 'idle' | 'testing' | 'ok' | 'error';
+    text: string;
+  }>({ kind: 'idle', text: '' });
+
+  const handleSaveBackend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = saveBackendUrl(backendDraft);
+    if (!res.ok) {
+      setBackendStatus({ kind: 'error', text: res.error || 'Invalid URL' });
+      return;
+    }
+    setBackendDraft(res.url);
+    if (!res.url) {
+      setBackendStatus({ kind: 'ok', text: 'Cleared. Using same-origin server.' });
+      return;
+    }
+    setBackendStatus({ kind: 'testing', text: 'Testing connection…' });
+    try {
+      const check = await fetch(`${res.url}/api/health`, { cache: 'no-store' });
+      const ct = check.headers.get('content-type') || '';
+      if (!check.ok || !ct.includes('application/json')) {
+        setBackendStatus({
+          kind: 'error',
+          text: 'Server reached, but /api/health did not return Jervise JSON.',
+        });
+        return;
+      }
+      const data = (await check.json()) as { ok?: boolean; service?: string };
+      if (data?.ok) {
+        setBackendStatus({
+          kind: 'ok',
+          text: `Connected to ${data.service || 'Jervise'} server! AI Chat & Voice are now active.`,
+        });
+      } else {
+        setBackendStatus({ kind: 'error', text: 'Server responded without ok status.' });
+      }
+    } catch {
+      setBackendStatus({
+        kind: 'error',
+        text: 'Could not reach that server URL. Make sure it is deployed publicly over HTTPS.',
+      });
+    }
+  };
 
   const handleSaveRepo = (e: React.FormEvent) => {
     e.preventDefault();
@@ -302,6 +348,51 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </button>
             </div>
           </form>
+        </section>
+
+        {/* Backend Server URL (connects standalone Android APK to a live Jervise server) */}
+        <section className="space-y-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-[#181a1e] p-4 sm:p-5">
+          <div>
+            <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              Backend Server URL <span className="text-xs font-normal text-zinc-500">· Required for Android APK AI Chat & Voice</span>
+            </h2>
+            <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+              Inside a local Android APK, paste your publicly deployed Jervise HTTPS URL (e.g. Render, Railway, or Cloud Run). Leave blank when using the web app directly.
+            </p>
+          </div>
+          <form onSubmit={(e) => void handleSaveBackend(e)} className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              inputMode="url"
+              value={backendDraft}
+              onChange={(e) => {
+                setBackendDraft(e.target.value);
+                if (backendStatus.kind !== 'idle') setBackendStatus({ kind: 'idle', text: '' });
+              }}
+              placeholder="https://your-jervise-server.com"
+              className="flex-1 min-w-[200px] rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs font-mono text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500"
+            />
+            <button
+              type="submit"
+              disabled={backendStatus.kind === 'testing'}
+              className="rounded-lg bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-700 whitespace-nowrap disabled:opacity-60"
+            >
+              {backendStatus.kind === 'testing' ? 'Testing…' : 'Save & Test'}
+            </button>
+          </form>
+          {backendStatus.text && (
+            <p
+              className={`text-xs ${
+                backendStatus.kind === 'ok'
+                  ? 'text-teal-700 dark:text-teal-300'
+                  : backendStatus.kind === 'error'
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : 'text-zinc-500'
+              }`}
+            >
+              {backendStatus.text}
+            </p>
+          )}
         </section>
 
         {/* Native App Installation (PWA) */}
