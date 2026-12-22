@@ -1,0 +1,141 @@
+name: Build Jervise APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_url:
+        description: "Live HTTPS backend URL for Jervise (leave default to use Shared App URL)"
+        required: false
+        default: "https://ais-pre-2jm5v3frdargwbccpeps4n-1021001187009.asia-east1.run.app"
+      version_tag:
+        description: "Optional GitHub Release tag (e.g. v1.1.0) to attach APK for auto-update banner"
+        required: false
+        default: ""
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install project dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci || npm install
+          else
+            npm install
+          fi
+
+      - name: Configure Capacitor backend URL
+        env:
+          INPUT_APP_URL: ${{ github.event.inputs.app_url }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const cfg = JSON.parse(fs.readFileSync("capacitor.config.json", "utf8"));
+            const raw = (process.env.INPUT_APP_URL || "").trim();
+            if (raw && /^https:\/\//i.test(raw)) {
+              cfg.server = { ...(cfg.server || {}), url: raw, cleartext: false };
+              fs.writeFileSync("capacitor.config.json", JSON.stringify(cfg, null, 2) + "\n");
+            }
+            console.log("Using server.url:", cfg.server?.url);
+          '
+
+      - name: Build web app (dist)
+        run: npm run build
+
+      - name: Install Capacitor & add Android platform
+        run: |
+          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+
+      - name: Add Android microphone and internet permissions
+        run: |
+          node -e '
+            const fs = require("fs");
+            const manifestPath = "android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(manifestPath, "utf8");
+            const perms = [
+              "android.permission.INTERNET",
+              "android.permission.RECORD_AUDIO",
+              "android.permission.MODIFY_AUDIO_SETTINGS"
+            ];
+            const missing = perms
+              .filter((p) => !xml.includes(p))
+              .map((p) => `    <uses-permission android:name="${p}" />`)
+              .join("\n");
+            if (missing) {
+              xml = xml.replace("<application", `${missing}\n\n    <application`);
+              fs.writeFileSync(manifestPath, xml);
+            }
+          '
+
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+
+      - name: Build Debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Prepare APK artifact
+        env:
+          INPUT_TAG: ${{ github.event.inputs.version_tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          mkdir -p release-apk
+          TAG=""
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          elif [ "$REF_TYPE" = "tag" ]; then
+            TAG="$REF_NAME"
+          fi
+          SAFE_TAG="$(echo "$TAG" | tr -cd 'A-Za-z0-9._-')"
+          APK_NAME="jervise-debug.apk"
+          if [ -n "$SAFE_TAG" ]; then
+            APK_NAME="jervise-${SAFE_TAG}.apk"
+          fi
+          cp android/app/build/outputs/apk/debug/app-debug.apk "release-apk/${APK_NAME}"
+          echo "RELEASE_TAG=${SAFE_TAG}" >> "$GITHUB_ENV"
+          echo "APK_PATH=release-apk/${APK_NAME}" >> "$GITHUB_ENV"
+
+      - name: Upload APK as GitHub Actions artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: jervise-debug-apk
+          path: ${{ env.APK_PATH }}
+
+      - name: Publish GitHub Release (when version tag is provided)
+        if: env.RELEASE_TAG != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: Jervise ${{ env.RELEASE_TAG }}
+          files: ${{ env.APK_PATH }}
+          generate_release_notes: true
