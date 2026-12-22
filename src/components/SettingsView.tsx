@@ -3,10 +3,13 @@ import {
   Battery,
   BatteryCharging,
   Bell,
+  Download,
+  ExternalLink,
   Lock,
   Mic,
   Moon,
   Play,
+  RefreshCw,
   RotateCcw,
   Square,
   Sun,
@@ -15,6 +18,8 @@ import {
   Zap,
 } from 'lucide-react';
 import type { WakeWordStatus } from '../hooks/useWakeWord';
+import type { GitHubUpdateInfo } from '../hooks/useGitHubUpdate';
+import { DEFAULT_GITHUB_REPO } from '../lib/deviceDefaults';
 import { PWAInstallButton } from './PWAInstallButton';
 import type {
   AssistantPreferences,
@@ -40,6 +45,12 @@ interface SettingsViewProps {
   onStopPreview: () => void;
   previewingVoiceId: string | null;
   onClearHistory: () => void;
+  appVersion: string;
+  updateInfo: GitHubUpdateInfo | null;
+  updateChecking: boolean;
+  updateError: string;
+  hasUpdate: boolean;
+  onCheckUpdates: () => void;
 }
 
 const WAKE_STATUS_TEXT: Record<WakeWordStatus, string> = {
@@ -67,6 +78,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onStopPreview,
   previewingVoiceId,
   onClearHistory,
+  appVersion,
+  updateInfo,
+  updateChecking,
+  updateError,
+  hasUpdate,
+  onCheckUpdates,
 }) => {
   const [webhookDraft, setWebhookDraft] = useState(preferences.companionWebhookUrl);
   const [savedWebhook, setSavedWebhook] = useState(false);
@@ -74,6 +91,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     preferences.wakeWords || 'hello jervise, jervise'
   );
   const [savedWake, setSavedWake] = useState(false);
+  const [repoDraft, setRepoDraft] = useState(
+    preferences.githubRepo || DEFAULT_GITHUB_REPO
+  );
+  const [savedRepo, setSavedRepo] = useState(false);
+
+  const handleSaveRepo = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = repoDraft
+      .trim()
+      .replace(/^https?:\/\/github\.com\//i, '')
+      .replace(/\.git$/i, '')
+      .replace(/\/+$/, '');
+    const next = cleaned || DEFAULT_GITHUB_REPO;
+    setRepoDraft(next);
+    onUpdatePreferences({ githubRepo: next });
+    setSavedRepo(true);
+    window.setTimeout(() => setSavedRepo(false), 2000);
+  };
 
   const handleSaveWebhook = (e: React.FormEvent) => {
     e.preventDefault();
@@ -114,6 +149,122 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </p>
           </div>
           <PWAInstallButton variant="settings" />
+        </section>
+
+        {/* GitHub Auto-Update */}
+        <section className="space-y-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-[#181a1e] p-4 sm:p-5">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                App Updates (GitHub) <span className="font-mono text-xs font-normal text-zinc-500 tabular-nums">· v{appVersion}</span>
+              </h2>
+              <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                Automatically checks your GitHub repo for newer releases (with APK downloads) or latest commits and shows an update banner when one is ready.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdatePreferences({
+                  autoCheckUpdates: !preferences.autoCheckUpdates,
+                })
+              }
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                preferences.autoCheckUpdates ? 'bg-teal-600' : 'bg-zinc-300 dark:bg-zinc-700'
+              }`}
+              aria-pressed={preferences.autoCheckUpdates}
+              aria-label="Toggle automatic GitHub update checks"
+            >
+              <span
+                className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
+                  preferences.autoCheckUpdates ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
+          <form onSubmit={handleSaveRepo} className="space-y-2">
+            <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              GitHub Repository (owner/repo)
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={repoDraft}
+                onChange={(e) => setRepoDraft(e.target.value)}
+                placeholder={DEFAULT_GITHUB_REPO}
+                className="flex-1 min-w-[200px] rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs font-mono text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500"
+              />
+              <button
+                type="submit"
+                className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap"
+              >
+                {savedRepo ? 'Saved' : 'Save Repo'}
+              </button>
+              <button
+                type="button"
+                disabled={updateChecking}
+                onClick={onCheckUpdates}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-teal-700 whitespace-nowrap disabled:opacity-60"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${updateChecking ? 'animate-spin' : ''}`} />
+                {updateChecking ? 'Checking…' : 'Check Now'}
+              </button>
+            </div>
+          </form>
+
+          {updateError && (
+            <p className="text-xs text-rose-600 dark:text-rose-400">{updateError}</p>
+          )}
+
+          {!updateError && updateInfo && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200/80 dark:border-zinc-800/80 pt-3 text-xs">
+              <div className="min-w-0 text-zinc-600 dark:text-zinc-300">
+                {updateInfo.source === 'release' ? (
+                  <>
+                    <span className="font-medium text-zinc-900 dark:text-zinc-100">
+                      {hasUpdate
+                        ? `Update available: ${updateInfo.tagName || `v${updateInfo.latestVersion}`}`
+                        : `Up to date (${updateInfo.tagName || `v${updateInfo.latestVersion}`})`}
+                    </span>
+                    {updateInfo.title && <span className="ml-1.5">· {updateInfo.title}</span>}
+                  </>
+                ) : updateInfo.source === 'commit' ? (
+                  <>
+                    <span className="font-medium text-zinc-900 dark:text-zinc-100">
+                      {hasUpdate
+                        ? `New commit: ${updateInfo.latestCommitSha}`
+                        : `Latest commit: ${updateInfo.latestCommitSha}`}
+                    </span>
+                    {updateInfo.title && <span className="ml-1.5">· {updateInfo.title}</span>}
+                  </>
+                ) : (
+                  <span>No releases or commits published yet.</span>
+                )}
+              </div>
+
+              {(updateInfo.apkDownloadUrl || updateInfo.releaseUrl) && (
+                <a
+                  href={updateInfo.apkDownloadUrl || updateInfo.releaseUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap"
+                >
+                  {updateInfo.apkDownloadUrl ? (
+                    <>
+                      <Download className="h-3.5 w-3.5" />
+                      Download APK
+                    </>
+                  ) : (
+                    <>
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      Open GitHub
+                    </>
+                  )}
+                </a>
+              )}
+            </div>
+          )}
         </section>
 
         {/* Trigger Word / Wake Word (Android Only) */}

@@ -5,6 +5,7 @@ interface UltronMindCanvasProps {
   voiceState: VoiceState;
   audioLevel: number;
   batterySaver: boolean;
+  compact?: boolean;
   onClick?: () => void;
 }
 
@@ -166,6 +167,7 @@ export const UltronMindCanvas: React.FC<UltronMindCanvasProps> = ({
   voiceState,
   audioLevel,
   batterySaver,
+  compact = false,
   onClick,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -222,7 +224,9 @@ export const UltronMindCanvas: React.FC<UltronMindCanvasProps> = ({
       }
 
       const rect = canvas.getBoundingClientRect();
-      const size = Math.max(240, Math.min(rect.width || 340, 420));
+      const size = compact
+        ? Math.max(56, Math.min(rect.width || 72, 120))
+        : Math.max(240, Math.min(rect.width || 340, 420));
       const dpr = Math.min(window.devicePixelRatio || 1, saverRef.current ? 1.5 : 2);
       const targetW = Math.round(size * dpr);
       if (canvas.width !== targetW || canvas.height !== targetW) {
@@ -250,7 +254,7 @@ export const UltronMindCanvas: React.FC<UltronMindCanvasProps> = ({
       }
 
       const pitch = 0.16 + Math.sin(clock * 0.45) * 0.11;
-      const scale = size / 340;
+      const scale = compact ? (size / 250) : (size / 340);
       const cx = size / 2;
       const cy = size / 2;
       const fov = 380;
@@ -328,28 +332,32 @@ export const UltronMindCanvas: React.FC<UltronMindCanvasProps> = ({
         ctx.restore();
       };
 
-      drawOrbitalRing(126, 42, -0.34 + Math.sin(clock * 0.3) * 0.06, clock * 0.25, [10, 8], rimAlpha * 0.72, 1.0);
-      drawOrbitalRing(116, 48, 0.58 + Math.cos(clock * 0.22) * 0.05, -clock * 0.32, [4, 6, 18, 6], rimAlpha * 0.55, 0.9);
-      drawOrbitalRing(140, 140, 0, clock * 0.15, [2, 14], rimAlpha * 0.32, 0.85);
+      if (!compact) {
+        drawOrbitalRing(126, 42, -0.34 + Math.sin(clock * 0.3) * 0.06, clock * 0.25, [10, 8], rimAlpha * 0.72, 1.0);
+        drawOrbitalRing(116, 48, 0.58 + Math.cos(clock * 0.22) * 0.05, -clock * 0.32, [4, 6, 18, 6], rimAlpha * 0.55, 0.9);
+        drawOrbitalRing(140, 140, 0, clock * 0.15, [2, 14], rimAlpha * 0.32, 0.85);
 
-      // Subtle compass tick marks on outer holographic frame
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(clock * 0.08);
-      const tickCount = saverRef.current ? 24 : 36;
-      const tickOuter = (146 + smoothedLevel * 10) * scale;
-      for (let i = 0; i < tickCount; i++) {
-        const a = (i / tickCount) * Math.PI * 2;
-        const long = i % 3 === 0;
-        const inner = tickOuter - (long ? 8 : 4) * scale;
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
-        ctx.lineTo(Math.cos(a) * tickOuter, Math.sin(a) * tickOuter);
-        ctx.strokeStyle = `rgba(${primaryRgb}, ${long ? 0.35 : 0.14})`;
-        ctx.lineWidth = long ? 1.2 : 0.8;
-        ctx.stroke();
+        // Subtle compass tick marks on outer holographic frame
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(clock * 0.08);
+        const tickCount = saverRef.current ? 24 : 36;
+        const tickOuter = (146 + smoothedLevel * 10) * scale;
+        for (let i = 0; i < tickCount; i++) {
+          const a = (i / tickCount) * Math.PI * 2;
+          const long = i % 3 === 0;
+          const inner = tickOuter - (long ? 8 : 4) * scale;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
+          ctx.lineTo(Math.cos(a) * tickOuter, Math.sin(a) * tickOuter);
+          ctx.strokeStyle = `rgba(${primaryRgb}, ${long ? 0.35 : 0.14})`;
+          ctx.lineWidth = long ? 1.2 : 0.8;
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else {
+        drawOrbitalRing(110, 110, 0, clock * 0.2, [], rimAlpha * 0.65, 1.15);
       }
-      ctx.restore();
 
       // 3. Project all 3D brain nodes
       const projected = nodes.map((n) => {
@@ -394,9 +402,11 @@ export const UltronMindCanvas: React.FC<UltronMindCanvasProps> = ({
         ctx.moveTo(pa.x, pa.y);
         ctx.lineTo(pb.x, pb.y);
         ctx.strokeStyle = e.bridge
-          ? `rgba(${highlightRgb}, ${Math.min(0.75, alpha)})`
-          : `rgba(${primaryRgb}, ${Math.min(0.62, alpha)})`;
-        ctx.lineWidth = (e.bridge ? 1.05 : 0.72) * ((pa.persp + pb.persp) * 0.5) * scale;
+          ? `rgba(${highlightRgb}, ${Math.min(0.85, alpha * (compact ? 1.35 : 1))})`
+          : `rgba(${primaryRgb}, ${Math.min(0.75, alpha * (compact ? 1.3 : 1))})`;
+        ctx.lineWidth = compact
+          ? Math.max(0.75, (e.bridge ? 1.05 : 0.8) * scale * 1.45)
+          : (e.bridge ? 1.05 : 0.72) * ((pa.persp + pb.persp) * 0.5) * scale;
         ctx.stroke();
       }
 
@@ -509,7 +519,7 @@ export const UltronMindCanvas: React.FC<UltronMindCanvasProps> = ({
 
     rafId = requestAnimationFrame((t) => renderFrame(t, false));
     return () => cancelAnimationFrame(rafId);
-  }, [batterySaver]);
+  }, [batterySaver, compact]);
 
   return (
     <canvas
@@ -518,9 +528,13 @@ export const UltronMindCanvas: React.FC<UltronMindCanvasProps> = ({
       role={voiceState === 'speaking' ? 'button' : 'img'}
       aria-label="Jervise neural mind voice visualizer"
       title={voiceState === 'speaking' ? 'Tap or speak to interrupt' : 'Jervise neural mind'}
-      className={`h-[300px] w-[300px] sm:h-[360px] sm:w-[360px] select-none ${
-        voiceState === 'speaking' ? 'cursor-pointer' : ''
-      }`}
+      className={
+        compact
+          ? 'h-full w-full select-none pointer-events-none'
+          : `h-[300px] w-[300px] sm:h-[360px] sm:w-[360px] select-none ${
+              voiceState === 'speaking' ? 'cursor-pointer' : ''
+            }`
+      }
     />
   );
 };

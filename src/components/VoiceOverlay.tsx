@@ -5,6 +5,7 @@ import {
   Hand,
   Mic,
   MicOff,
+  Minimize2,
   Play,
   Square,
   X,
@@ -12,10 +13,12 @@ import {
 import type { MessageAppType, PendingAction, VoicePersona, VoiceState } from '../types';
 import { BrandLogo } from './BrandLogo';
 import { UltronMindCanvas } from './UltronMindCanvas';
+import { FloatingBrainOrb } from './FloatingBrainOrb';
 import { PendingActionCard } from './PendingActionCard';
 
 interface VoiceOverlayProps {
   isOpen: boolean;
+  isMinimized: boolean;
   voiceState: VoiceState;
   activeEngine: 'live' | 'tts';
   voices: VoicePersona[];
@@ -35,6 +38,8 @@ interface VoiceOverlayProps {
   onConfirmPendingAction: (extra?: { voiceBlobUrl?: string }) => void;
   onCancelPendingAction: () => void;
   onClose: () => void;
+  onMinimize: () => void;
+  onRestore: () => void;
   onToggleMute: () => void;
   onInterrupt: () => void;
   onSwitchEngine: (engine: 'live' | 'tts') => void;
@@ -54,6 +59,7 @@ const STATE_LABELS: Record<VoiceState, string> = {
 
 export const VoiceOverlay: React.FC<VoiceOverlayProps> = ({
   isOpen,
+  isMinimized,
   voiceState,
   activeEngine,
   voices,
@@ -73,6 +79,8 @@ export const VoiceOverlay: React.FC<VoiceOverlayProps> = ({
   onConfirmPendingAction,
   onCancelPendingAction,
   onClose,
+  onMinimize,
+  onRestore,
   onToggleMute,
   onInterrupt,
   onSwitchEngine,
@@ -90,6 +98,19 @@ export const VoiceOverlay: React.FC<VoiceOverlayProps> = ({
   }, [isOpen]);
 
   if (!isOpen) return null;
+
+  if (isMinimized) {
+    return (
+      <FloatingBrainOrb
+        voiceState={voiceState}
+        audioLevel={audioLevel}
+        batterySaver={batterySaver}
+        lastActionBanner={lastActionBanner}
+        onExpand={onRestore}
+        onClose={onClose}
+      />
+    );
+  }
 
   const handleQuickSend = (e: React.FormEvent) => {
     e.preventDefault();
@@ -150,14 +171,25 @@ export const VoiceOverlay: React.FC<VoiceOverlayProps> = ({
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close voice mode"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/12 text-zinc-300 hover:bg-white/10 transition-colors"
-        >
-          <X className="h-5 w-5" />
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={onMinimize}
+            aria-label="Minimize to floating brain"
+            title="Minimize to floating brain orb"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/12 text-zinc-300 hover:bg-white/10 transition-colors"
+          >
+            <Minimize2 className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close voice mode"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/12 text-zinc-300 hover:bg-white/10 transition-colors"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
       </div>
 
       {/* Center Ultron neural brain visualizer & live transcript */}

@@ -705,6 +705,234 @@ async function startServer() {
     });
   });
 
+  // Secure GitHub auto-update checker (strict owner/repo allowlist, api.github.com only)
+  const GITHUB_REPO_PATTERN = /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/;
+  const updateCache = new Map<
+    string,
+    { fetchedAt: number; payload: Record<string, unknown> }
+  >();
+  const UPDATE_CACHE_TTL_MS = 15 * 60 * 1000;
+  const UPDATE_MIN_REFRESH_MS = 30 * 1000;
+
+  const safeGitHubUrl = (raw: unknown): string | undefined => {
+    if (typeof raw !== 'string') return undefined;
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol !== 'https:') return undefined;
+      if (
+        parsed.hostname === 'github.com' ||
+        parsed.hostname === 'www.github.com' ||
+        parsed.hostname === 'objects.githubusercontent.com'
+      ) {
+        return parsed.toString();
+      }
+      return undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
+  app.get('/api/github-update', async (req, res) => {
+    const rawRepo =
+      typeof req.query.repo === 'string'
+        ? req.query.repo.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/\/+$/, '')
+        : '';
+    if (!rawRepo || !GITHUB_REPO_PATTERN.test(rawRepo)) {
+      res.status(400).json({
+        ok: false,
+        error: 'Enter a valid GitHub repository like owner/repo.',
+      });
+      return;
+    }
+
+    const force = req.query.force === '1';
+    const cacheKey = rawRepo.toLowerCase();
+    const cached = updateCache.get(cacheKey);
+    const now = Date.now();
+    if (
+      cached &&
+      ((!force && now - cached.fetchedAt < UPDATE_CACHE_TTL_MS) ||
+        (force && now - cached.fetchedAt < UPDATE_MIN_REFRESH_MS))
+    ) {
+      res.json(cached.payload);
+      return;
+    }
+
+    const [owner, repo] = rawRepo.split('/');
+    const encodedOwner = encodeURIComponent(owner);
+    const encodedRepo = encodeURIComponent(repo);
+    const headers: Record<string, string> = {
+      Accept: 'application/vnd.github+json',
+      'User-Agent': 'Jervise-App',
+    };
+
+    const fetchGitHubJson = async (apiPath: string): Promise<{ status: number; data: unknown }> => {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 7000);
+      try {
+        const upstream = await fetch(`https://api.github.com${apiPath}`, {
+          method: 'GET',
+          headers,
+          redirect: 'manual',
+          signal: controller.signal,
+        });
+        if (!upstream.ok) {
+          return { status: upstream.status, data: null };
+        }
+        const data = (await upstream.json()) as unknown;
+        return { status: upstream.status, data };
+      } finally {
+        clearTimeout(timeout);
+      }
+    };
+
+    try {
+      const releaseRes = await fetchGitHubJson(
+        `/repos/${encodedOwner}/${encodedRepo}/releases/latest`
+      );
+
+      if (releaseRes.status === 200 && releaseRes.data && typeof releaseRes.data === 'object') {
+        const rel = releaseRes.data as {
+          tag_name?: string;
+          name?: string;
+          body?: string;
+          published_at?: string;
+          html_url?: string;
+          assets?: Array<{
+            name?: string;
+            browser_download_url?: string;
+            size?: number;
+          }>;
+        };
+        const assets = Array.isArray(rel.assets) ? rel.assets : [];
+        const apkAsset = assets.find(
+          (a) =>
+            typeof a?.name === 'string' &&
+            a.name.toLowerCase().endsWith('.apk') &&
+            Boolean(safeGitHubUrl(a.browser_download_url))
+        );
+        const tag = typeof rel.tag_name === 'string' ? rel.tag_name.trim() : '';
+        const payload: Record<string, unknown> = {
+          ok: true,
+          repo: rawRepo,
+          source: 'release',
+          latestVersion: tag.replace(/^v/i, ''),
+          tagName: tag,
+          title:
+            typeof rel.name === 'string' && rel.name.trim()
+              ? rel.name.trim().slice(0, 120)
+              : tag || 'Latest Release',
+          notes:
+            typeof rel.body === 'string'
+              ? rel.body.trim().slice(0, 400)
+              : '',
+          publishedAt:
+            typeof rel.published_at === 'string' ? rel.published_at : undefined,
+          releaseUrl:
+            safeGitHubUrl(rel.html_url) ||
+            `https://github.com/${encodedOwner}/${encodedRepo}/releases`,
+          apkDownloadUrl: apkAsset
+            ? safeGitHubUrl(apkAsset.browser_download_url)
+            : undefined,
+          apkFileName:
+            apkAsset && typeof apkAsset.name === 'string'
+              ? apkAsset.name.slice(0, 120)
+              : undefined,
+          apkSizeBytes:
+            apkAsset && typeof apkAsset.size === 'number'
+              ? apkAsset.size
+              : undefined,
+          checkedAt: new Date().toISOString(),
+        };
+        updateCache.set(cacheKey, { fetchedAt: now, payload });
+        res.json(payload);
+        return;
+      }
+
+      if (releaseRes.status === 403 || releaseRes.status === 429) {
+        res.status(429).json({
+          ok: false,
+          error: 'GitHub rate limit reached. Please try again in a few minutes.',
+        });
+        return;
+      }
+
+      // No published release yet (404) — fall back to latest commit on default branch
+      const commitsRes = await fetchGitHubJson(
+        `/repos/${encodedOwner}/${encodedRepo}/commits?per_page=1`
+      );
+      if (commitsRes.status === 404) {
+        res.status(404).json({
+          ok: false,
+          error: 'Repository not found or private on GitHub.',
+        });
+        return;
+      }
+      if (commitsRes.status === 403 || commitsRes.status === 429) {
+        res.status(429).json({
+          ok: false,
+          error: 'GitHub rate limit reached. Please try again in a few minutes.',
+        });
+        return;
+      }
+
+      const list = Array.isArray(commitsRes.data) ? commitsRes.data : [];
+      const latest = list[0] as
+        | {
+            sha?: string;
+            html_url?: string;
+            commit?: {
+              message?: string;
+              committer?: { date?: string };
+              author?: { date?: string };
+            };
+          }
+        | undefined;
+
+      if (latest && typeof latest.sha === 'string') {
+        const firstLine = (latest.commit?.message || 'Latest commit')
+          .split('\n')[0]
+          .trim()
+          .slice(0, 120);
+        const payload: Record<string, unknown> = {
+          ok: true,
+          repo: rawRepo,
+          source: 'commit',
+          latestCommitSha: latest.sha.slice(0, 7),
+          tagName: latest.sha.slice(0, 7),
+          title: firstLine || 'Latest update',
+          notes: '',
+          publishedAt:
+            latest.commit?.committer?.date || latest.commit?.author?.date,
+          releaseUrl:
+            safeGitHubUrl(latest.html_url) ||
+            `https://github.com/${encodedOwner}/${encodedRepo}`,
+          checkedAt: new Date().toISOString(),
+        };
+        updateCache.set(cacheKey, { fetchedAt: now, payload });
+        res.json(payload);
+        return;
+      }
+
+      const emptyPayload: Record<string, unknown> = {
+        ok: true,
+        repo: rawRepo,
+        source: 'none',
+        title: 'No releases or commits found yet',
+        releaseUrl: `https://github.com/${encodedOwner}/${encodedRepo}`,
+        checkedAt: new Date().toISOString(),
+      };
+      updateCache.set(cacheKey, { fetchedAt: now, payload: emptyPayload });
+      res.json(emptyPayload);
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.name === 'AbortError'
+          ? 'GitHub update check timed out.'
+          : 'Could not reach GitHub right now.';
+      res.status(502).json({ ok: false, error: msg });
+    }
+  });
+
   // Safe outbound proxy for user-configured Plugins / Connectors (Webhooks & public REST APIs)
   const isBlockedIp = (ip: string): boolean => {
     const lower = ip.toLowerCase();

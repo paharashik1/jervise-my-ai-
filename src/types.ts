@@ -126,6 +126,8 @@ export interface AssistantPreferences {
   wakeWordEnabled: boolean;
   wakeWords: string; // comma-separated custom phrases, default "hello jervise, jervise"
   companionWebhookUrl: string;
+  githubRepo: string; // owner/repo for GitHub auto-update checks
+  autoCheckUpdates: boolean;
   theme: ThemeMode;
 }
 

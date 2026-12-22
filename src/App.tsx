@@ -9,9 +9,11 @@ import { FilesView } from './components/FilesView';
 import { SettingsView } from './components/SettingsView';
 import { VoiceOverlay } from './components/VoiceOverlay';
 import { OfflineIndicator } from './components/PWAInstallButton';
+import { GitHubUpdateBanner } from './components/GitHubUpdateBanner';
 import { DEFAULT_PLUGINS } from './lib/pluginTemplates';
 import { useVoiceAssistant } from './hooks/useVoiceAssistant';
 import { useWakeWord } from './hooks/useWakeWord';
+import { useGitHubUpdate } from './hooks/useGitHubUpdate';
 import {
   buildCallUri,
   buildMessageUri,
@@ -25,6 +27,7 @@ import {
 import {
   DEFAULT_APPS,
   DEFAULT_FILES,
+  DEFAULT_GITHUB_REPO,
   DEFAULT_NOTES,
   DEFAULT_PREFERENCES,
   DEFAULT_SETTINGS,
@@ -190,6 +193,8 @@ export default function App() {
   const [wakeLockActive, setWakeLockActive] = useState(false);
   const [previewingVoiceId, setPreviewingVoiceId] = useState<string | null>(null);
   const [headerVoiceMenuOpen, setHeaderVoiceMenuOpen] = useState(false);
+  const [isVoiceMinimized, setIsVoiceMinimized] = useState(false);
+  const isVoiceOpenRef = useRef(false);
   const [battery, setBattery] = useState<BatteryTelemetry>({
     level: 100,
     charging: false,
@@ -891,6 +896,9 @@ export default function App() {
               executed.push(act);
             } else {
               handleLaunchApp(found);
+              if (isVoiceOpenRef.current) {
+                setIsVoiceMinimized(true);
+              }
               executed.push({
                 id: makeId('act'),
                 tool: call.name,
@@ -903,6 +911,9 @@ export default function App() {
             }
           }
         } else if (call.name === 'manage_file') {
+          if (isVoiceOpenRef.current) {
+            setIsVoiceMinimized(true);
+          }
           const action = String(args.action || 'list').toLowerCase();
           const nameQuery = String(args.fileName || '').trim();
           if (action === 'create' && nameQuery) {
@@ -1046,6 +1057,9 @@ export default function App() {
             view === 'settings'
           ) {
             setActiveNav(view);
+            if (isVoiceOpenRef.current && view !== 'chat') {
+              setIsVoiceMinimized(true);
+            }
             executed.push({
               id: makeId('act'),
               tool: call.name,
@@ -1071,6 +1085,9 @@ export default function App() {
           );
           if (target) {
             void handleRunPlugin(target, inputText);
+            if (isVoiceOpenRef.current && target.kind === 'shortcut') {
+              setIsVoiceMinimized(true);
+            }
             executed.push({
               id: makeId('act'),
               tool: call.name,
@@ -1098,6 +1115,9 @@ export default function App() {
           }
         } else if (call.name === 'sync_contacts') {
           setActiveNav('contacts');
+          if (isVoiceOpenRef.current) {
+            setIsVoiceMinimized(true);
+          }
           executed.push({
             id: makeId('act'),
             tool: call.name,
@@ -1502,6 +1522,13 @@ export default function App() {
     },
   });
 
+  useEffect(() => {
+    isVoiceOpenRef.current = voice.isVoiceModeOpen;
+    if (!voice.isVoiceModeOpen) {
+      setIsVoiceMinimized(false);
+    }
+  }, [voice.isVoiceModeOpen]);
+
   const wakeWord = useWakeWord({
     enabled: preferences.wakeWordEnabled,
     wakeWords: preferences.wakeWords || 'hello jervise, jervise',
@@ -1534,6 +1561,11 @@ export default function App() {
       void voice.openVoiceMode();
     }
   }, [voice]);
+
+  const githubUpdate = useGitHubUpdate(
+    preferences.githubRepo || DEFAULT_GITHUB_REPO,
+    preferences.autoCheckUpdates !== false
+  );
 
   const handleChatSend = useCallback(
     async (text: string) => {
@@ -1868,7 +1900,10 @@ export default function App() {
             )}
             <button
               type="button"
-              onClick={() => void voice.openVoiceMode()}
+              onClick={() => {
+                setIsVoiceMinimized(false);
+                void voice.openVoiceMode();
+              }}
               className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-teal-700 transition-colors whitespace-nowrap shrink-0"
             >
               <AudioLines className="h-3.5 w-3.5" />
@@ -1876,6 +1911,14 @@ export default function App() {
             </button>
           </div>
         </header>
+
+        {/* GitHub auto-update banner */}
+        {githubUpdate.showBanner && githubUpdate.info && (
+          <GitHubUpdateBanner
+            info={githubUpdate.info}
+            onDismiss={githubUpdate.dismissBanner}
+          />
+        )}
 
         {/* Main view */}
         <main className="min-h-0 flex-1 overflow-hidden">
@@ -2091,14 +2134,26 @@ export default function App() {
                 setActiveConvId(fresh.id);
                 showToast('Conversation history cleared');
               }}
+              appVersion={githubUpdate.currentVersion}
+              updateInfo={githubUpdate.info}
+              updateChecking={githubUpdate.checking}
+              updateError={githubUpdate.error}
+              hasUpdate={githubUpdate.hasUpdate}
+              onCheckUpdates={() =>
+                void githubUpdate.checkForUpdates({
+                  force: true,
+                  revealDismissed: true,
+                })
+              }
             />
           )}
         </main>
       </div>
 
-      {/* Full-screen Live Voice Mode overlay */}
+      {/* Full-screen Live Voice Mode overlay (or compact floating brain orb when minimized) */}
       <VoiceOverlay
         isOpen={voice.isVoiceModeOpen}
+        isMinimized={isVoiceMinimized}
         voiceState={voice.voiceState}
         activeEngine={voice.activeEngine}
         voices={voices}
@@ -2125,7 +2180,12 @@ export default function App() {
         }
         onConfirmPendingAction={handleConfirmPendingCard}
         onCancelPendingAction={handleCancelPendingCard}
-        onClose={voice.closeVoiceMode}
+        onClose={() => {
+          setIsVoiceMinimized(false);
+          voice.closeVoiceMode();
+        }}
+        onMinimize={() => setIsVoiceMinimized(true)}
+        onRestore={() => setIsVoiceMinimized(false)}
         onToggleMute={voice.toggleMute}
         onInterrupt={voice.interruptSpeaking}
         onSwitchEngine={(eng) => void voice.switchEngineInVoiceMode(eng)}

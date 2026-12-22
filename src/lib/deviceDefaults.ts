@@ -107,6 +107,9 @@ export const DEFAULT_SETTINGS: DeviceSettings = {
   notificationsEnabled: false,
 };
 
+export const APP_VERSION = '1.0.0';
+export const DEFAULT_GITHUB_REPO = 'paharashik1/jervise-my-ai-';
+
 export const DEFAULT_PREFERENCES: AssistantPreferences = {
   voiceId: 'warm-friend',
   language: 'auto',
@@ -116,6 +119,8 @@ export const DEFAULT_PREFERENCES: AssistantPreferences = {
   wakeWordEnabled: true,
   wakeWords: 'hello jervise, jervise',
   companionWebhookUrl: '',
+  githubRepo: DEFAULT_GITHUB_REPO,
+  autoCheckUpdates: true,
   theme: 'dark',
 };
 
