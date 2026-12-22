@@ -251,11 +251,21 @@ jobs:
       - name: Sync Capacitor Android project
         run: npx cap sync android
 
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('package-lock.json', 'package.json') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
       - name: Build Debug APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon || (echo "Retrying Gradle after transient network/rate-limit error..." && sleep 20 && ./gradlew assembleDebug --no-daemon)
 
       - name: Prepare APK artifact
         run: |
