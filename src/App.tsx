@@ -10,10 +10,12 @@ import { SettingsView } from './components/SettingsView';
 import { VoiceOverlay } from './components/VoiceOverlay';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { GitHubUpdateBanner } from './components/GitHubUpdateBanner';
+import { AppUpdatePopup } from './components/AppUpdatePopup';
 import { DEFAULT_PLUGINS } from './lib/pluginTemplates';
 import { useVoiceAssistant } from './hooks/useVoiceAssistant';
 import { useWakeWord } from './hooks/useWakeWord';
 import { useGitHubUpdate } from './hooks/useGitHubUpdate';
+import { useAppUpdate } from './hooks/useAppUpdate';
 import { loadVoiceProfile, saveVoiceProfile } from './lib/voicePrint';
 import {
   buildCallUri,
@@ -1575,6 +1577,7 @@ export default function App() {
     preferences.githubRepo || DEFAULT_GITHUB_REPO,
     preferences.autoCheckUpdates !== false
   );
+  const appUpdate = useAppUpdate();
 
   const handleChatSend = useCallback(
     async (text: string, image?: VisionImagePayload | null) => {
@@ -1747,6 +1750,15 @@ export default function App() {
 
   return (
     <div className="flex h-full w-full overflow-hidden bg-white dark:bg-[#111214] text-zinc-900 dark:text-zinc-100">
+      {/* Top floating one-tap update popup when a new build/change is available */}
+      <AppUpdatePopup
+        visible={appUpdate.showPopup}
+        version={appUpdate.updateVersion}
+        isUpdating={appUpdate.isUpdating}
+        onUpdate={() => void appUpdate.applyUpdate()}
+        onDismiss={appUpdate.dismiss}
+      />
+
       {/* Real in-app brightness dimmer overlay */}
       {brightnessDimOpacity > 0.01 && (
         <div

@@ -690,11 +690,41 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '6mb' }));
 
+  const serverBootId = `${Date.now()}`;
+  let appPkgVersion = '1.0.0';
+  try {
+    const pkgRaw = JSON.parse(
+      fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')
+    ) as { version?: string };
+    if (pkgRaw.version) appPkgVersion = pkgRaw.version;
+  } catch {
+    // keep default
+  }
+
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
       hasApiKey: Boolean(GEMINI_API_KEY),
       service: 'Jervise',
+    });
+  });
+
+  app.get('/api/app-version', (_req, res) => {
+    let buildId = serverBootId;
+    try {
+      const distIndex = path.resolve(__dirname, 'dist', 'index.html');
+      if (fs.existsSync(distIndex)) {
+        const stat = fs.statSync(distIndex);
+        buildId = `${Math.floor(stat.mtimeMs)}-${stat.size}`;
+      }
+    } catch {
+      // fall back to boot id
+    }
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.json({
+      ok: true,
+      version: appPkgVersion,
+      buildId,
     });
   });
 
