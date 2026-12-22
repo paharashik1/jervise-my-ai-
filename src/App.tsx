@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AudioLines, ChevronDown, Menu, Mic, MicOff, Plus } from 'lucide-react';
+import { AudioLines, ChevronDown, Maximize2, Menu, Mic, MicOff, Minimize2, Plus } from 'lucide-react';
 import { Sidebar } from './components/Sidebar';
 import { ChatView } from './components/ChatView';
 import { DeviceHubView } from './components/DeviceHubView';
@@ -152,7 +152,12 @@ export default function App() {
 
   const [conversations, setConversations] = useState<Conversation[]>(() => {
     const loaded = readStorage<Conversation[]>(STORAGE_KEYS.conversations, []);
-    return loaded.length > 0 ? loaded : [createEmptyConversation()];
+    if (loaded.length === 0) return [createEmptyConversation()];
+    // Always open on a clean empty home screen; previous chats remain in Sidebar history
+    if (loaded[0]?.messages.length > 0) {
+      return [createEmptyConversation(), ...loaded];
+    }
+    return loaded;
   });
   const [activeConvId, setActiveConvId] = useState<string>(() => conversations[0]?.id || '');
 
@@ -160,10 +165,21 @@ export default function App() {
     ...DEFAULT_SETTINGS,
     ...readStorage<Partial<DeviceSettings>>(STORAGE_KEYS.settings, {}),
   }));
-  const [preferences, setPreferences] = useState<AssistantPreferences>(() => ({
-    ...DEFAULT_PREFERENCES,
-    ...readStorage<Partial<AssistantPreferences>>(STORAGE_KEYS.preferences, {}),
-  }));
+  const [preferences, setPreferences] = useState<AssistantPreferences>(() => {
+    const saved = readStorage<Partial<AssistantPreferences>>(STORAGE_KEYS.preferences, {});
+    const merged: AssistantPreferences = { ...DEFAULT_PREFERENCES, ...saved };
+    // One-time migration to stop automatic Android mic trigger beeps from prior default wakeWordEnabled=true
+    try {
+      const migrated = localStorage.getItem('jervise_wake_default_off_v1');
+      if (!migrated) {
+        merged.wakeWordEnabled = false;
+        localStorage.setItem('jervise_wake_default_off_v1', '1');
+      }
+    } catch {
+      merged.wakeWordEnabled = false;
+    }
+    return merged;
+  });
   const [apps, setApps] = useState<DeviceApp[]>(DEFAULT_APPS);
   const [notes, setNotes] = useState<AppNote[]>(() =>
     readStorage<AppNote[]>(STORAGE_KEYS.notes, DEFAULT_NOTES)
@@ -202,6 +218,7 @@ export default function App() {
   const [previewingVoiceId, setPreviewingVoiceId] = useState<string | null>(null);
   const [headerVoiceMenuOpen, setHeaderVoiceMenuOpen] = useState(false);
   const [isVoiceMinimized, setIsVoiceMinimized] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const isVoiceOpenRef = useRef(false);
   const [battery, setBattery] = useState<BatteryTelemetry>({
     level: 100,
@@ -236,6 +253,27 @@ export default function App() {
       root.classList.remove('battery-saver');
     }
   }, [settings.batterySaver]);
+
+  // Track browser Fullscreen state
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const handleToggleFullscreen = useCallback(async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch {
+      // Fullscreen unavailable in embedded sandbox or iOS Safari
+    }
+  }, []);
 
   // Persist state to localStorage safely
   useEffect(() => {
@@ -1546,7 +1584,6 @@ export default function App() {
     language: preferences.language,
     paused: voice.isVoiceModeOpen,
     onTrigger: ({ phrase, commandAfter }) => {
-      playGentleChime(settings.volume / 100);
       showToast(`Activated by “${phrase}”`);
       void voice.openVoiceMode().then(() => {
         if (commandAfter.trim().length > 1) {
@@ -1909,6 +1946,20 @@ export default function App() {
               )}
             </div>
 
+            <button
+              type="button"
+              onClick={() => void handleToggleFullscreen()}
+              title={isFullscreen ? 'Exit full screen' : 'Full screen'}
+              aria-label={isFullscreen ? 'Exit full screen' : 'Enter full screen'}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="h-3.5 w-3.5" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" />
+              )}
+            </button>
+
             {activeNav === 'chat' && (
               <button
                 type="button"
@@ -1951,6 +2002,7 @@ export default function App() {
               speakingMessageId={voice.speakingMessageId}
               isDictating={voice.isDictating}
               isAndroid={wakeWord.isAndroid}
+              batterySaver={settings.batterySaver}
               pendingAction={pendingAction}
               onUpdatePendingText={(text) =>
                 setPendingAction((prev) =>

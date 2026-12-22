@@ -116,7 +116,7 @@ export const DEFAULT_PREFERENCES: AssistantPreferences = {
   voiceEngine: 'live',
   autoSpeakReplies: true,
   bargeInSensitivity: 6,
-  wakeWordEnabled: true,
+  wakeWordEnabled: false,
   wakeWords: 'hello jervise, jervise',
   voiceLockEnabled: false,
   voiceLockThreshold: 'balanced',

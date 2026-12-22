@@ -24,6 +24,7 @@ import { formatTimeShort } from '../lib/deviceDefaults';
 import { MessageText } from './MessageText';
 import { BrandLogo } from './BrandLogo';
 import { PendingActionCard } from './PendingActionCard';
+import { UltronMindCanvas } from './UltronMindCanvas';
 
 interface ChatViewProps {
   messages: ChatMessage[];
@@ -32,6 +33,7 @@ interface ChatViewProps {
   speakingMessageId: string | null;
   isDictating: boolean;
   isAndroid?: boolean;
+  batterySaver?: boolean;
   pendingAction: PendingAction | null;
   onUpdatePendingText: (text: string) => void;
   onUpdatePendingPhone: (phone: string) => void;
@@ -46,20 +48,13 @@ interface ChatViewProps {
   onAttachFile: (files: FileList) => void;
 }
 
-const STARTER_PROMPTS = [
-  { label: 'Mera contacts sync karo', subtitle: 'Phone list & vCard import' },
-  { label: 'WhatsApp par message bhejo', subtitle: 'Text or voice note draft' },
-  { label: '5 minute ka timer lagao', subtitle: 'Real countdown alert' },
-  { label: 'Wi-Fi on karo', subtitle: 'Device setting command' },
-];
-
 export const ChatView: React.FC<ChatViewProps> = ({
   messages,
   isSending,
   errorText,
   speakingMessageId,
   isDictating,
-  isAndroid = false,
+  batterySaver = false,
   pendingAction,
   onUpdatePendingText,
   onUpdatePendingPhone,
@@ -199,46 +194,28 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   return (
     <div className="flex h-full flex-col bg-white dark:bg-[#111214]">
-      {/* Scrollable conversation viewport */}
+      {/* Scrollable conversation viewport: centered tappable Jervise Brain orb when empty */}
       <div className="flex-1 overflow-y-auto px-4 sm:px-6">
         {isEmpty ? (
-          <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center py-10 text-center">
-            <BrandLogo size={72} className="mb-5 rounded-2xl shadow-lg shadow-amber-500/10" />
-            <h1 className="text-[clamp(1.75rem,3.4vw,2.5rem)] font-semibold tracking-tight text-zinc-900 dark:text-zinc-100 [text-wrap:balance]">
-              Namaste — how can I help you today?
-            </h1>
-            <p className="mt-3 max-w-md text-[15px] leading-relaxed text-zinc-500 dark:text-zinc-400">
-              {isAndroid
-                ? 'Say “Hello Jervise” or type in Hindi, Bengali, or English. Control your apps, settings, files, timers, and notes hands-free.'
-                : 'Start a live voice conversation or type in Hindi, Bengali, or English. Control your apps, settings, files, timers, and notes effortlessly.'}
-            </p>
-
+          <div className="flex h-full w-full items-center justify-center">
             <button
               type="button"
               onClick={onOpenVoiceMode}
-              className="mt-7 inline-flex items-center gap-2.5 rounded-xl bg-teal-600 px-6 py-3 text-sm font-medium text-white hover:bg-teal-700 transition-colors whitespace-nowrap"
+              aria-label="Tap Jervise brain to start conversation mode"
+              title="Start Conversation Mode"
+              className="group relative flex h-[230px] w-[230px] sm:h-[280px] sm:w-[280px] items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 transition-transform duration-200 hover:scale-[1.03] active:scale-[0.96] cursor-pointer"
             >
-              <AudioLines className="h-4 w-4" />
-              <span>Start Voice Conversation</span>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-4 rounded-full bg-amber-500/5 dark:bg-amber-400/[0.06] blur-2xl transition-opacity duration-300 group-hover:opacity-100 opacity-80"
+              />
+              <UltronMindCanvas
+                voiceState="idle"
+                audioLevel={0.18}
+                batterySaver={batterySaver}
+                compact
+              />
             </button>
-
-            <div className="mt-10 grid w-full max-w-xl grid-cols-1 sm:grid-cols-2 gap-2.5 text-left">
-              {STARTER_PROMPTS.map((item) => (
-                <button
-                  key={item.label}
-                  type="button"
-                  onClick={() => onSendMessage(item.label)}
-                  className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#181a1e] px-4 py-3.5 hover:bg-zinc-100 dark:hover:bg-zinc-800/70 transition-colors text-left"
-                >
-                  <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                    {item.label}
-                  </div>
-                  <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                    {item.subtitle}
-                  </div>
-                </button>
-              ))}
-            </div>
           </div>
         ) : (
           <div className="mx-auto max-w-3xl py-6 space-y-6">
@@ -382,7 +359,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         )}
       </div>
 
-      {/* Floating composer bar */}
+      {/* Chat bar always docked cleanly at the bottom */}
       <div className="shrink-0 px-4 sm:px-6 pb-4 pt-2 bg-white dark:bg-[#111214] space-y-2.5">
         {pendingAction && (
           <div className="mx-auto max-w-3xl">
@@ -490,7 +467,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Message Jervise in Hindi, Bengali, or English..."
+              placeholder="Message Jervise..."
               className="flex-1 resize-none bg-transparent py-2.5 text-[15px] leading-snug text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none max-h-[160px]"
             />
 
@@ -535,9 +512,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
             )}
           </div>
         </form>
-        <p className="mx-auto mt-2 max-w-3xl text-center text-[11px] text-zinc-400 dark:text-zinc-500">
-          Hindi, Bengali & English voice control · Local files, timers & audio run natively; hardware toggles sync with Device Hub
-        </p>
       </div>
     </div>
   );
