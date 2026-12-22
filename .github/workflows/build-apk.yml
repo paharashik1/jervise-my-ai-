@@ -37,8 +37,19 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Configure Android SDK (runner pre-installed)
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=${SDK_DIR}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK_DIR}" >> "$GITHUB_ENV"
+          echo "Using pre-installed Android SDK at: ${SDK_DIR}"
+          SDKMANAGER="$(find "${SDK_DIR}/cmdline-tools" -name sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "${SDKMANAGER}" ]; then
+            echo "Accepting Android SDK licenses using ${SDKMANAGER}..."
+            yes | "${SDKMANAGER}" --licenses >/dev/null 2>&1 || true
+          else
+            echo "sdkmanager not found; continuing with pre-installed SDK."
+          fi
 
       - name: Install project dependencies
         run: |
@@ -54,12 +65,27 @@ jobs:
         run: |
           node -e '
             const fs = require("fs");
-            const cfg = JSON.parse(fs.readFileSync("capacitor.config.json", "utf8"));
+            let cfg = {
+              appId: "com.paharashik.jervise",
+              appName: "Jervise",
+              webDir: "dist",
+              server: {
+                url: "https://ais-pre-2jm5v3frdargwbccpeps4n-1021001187009.asia-east1.run.app",
+                cleartext: false
+              },
+              android: {
+                backgroundColor: "#0c0d10",
+                allowMixedContent: false
+              }
+            };
+            if (fs.existsSync("capacitor.config.json")) {
+              cfg = { ...cfg, ...JSON.parse(fs.readFileSync("capacitor.config.json", "utf8")) };
+            }
             const raw = (process.env.INPUT_APP_URL || "").trim();
             if (raw && /^https:\/\//i.test(raw)) {
               cfg.server = { ...(cfg.server || {}), url: raw, cleartext: false };
-              fs.writeFileSync("capacitor.config.json", JSON.stringify(cfg, null, 2) + "\n");
             }
+            fs.writeFileSync("capacitor.config.json", JSON.stringify(cfg, null, 2) + "\n");
             console.log("Using server.url:", cfg.server?.url);
           '
 
