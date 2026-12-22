@@ -226,7 +226,7 @@ jobs:
                   "        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());",
                   "        if (controller != null) {",
                   "            controller.hide(WindowInsetsCompat.Type.statusBars() | WindowInsetsCompat.Type.navigationBars());",
-                  "            controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSPARENT_BARS_BY_SWIPE);",
+                  "            controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);",
                   "        } else {",
                   "            getWindow().getDecorView().setSystemUiVisibility(",
                   "                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY",
