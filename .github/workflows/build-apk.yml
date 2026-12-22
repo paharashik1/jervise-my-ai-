@@ -65,6 +65,7 @@ jobs:
       - name: Configure Capacitor backend URL
         env:
           INPUT_APP_URL: ${{ github.event.inputs.app_url }}
+          VAR_BACKEND_URL: ${{ vars.BACKEND_URL }}
         run: |
           node -e '
             const fs = require("fs");
@@ -80,19 +81,21 @@ jobs:
             if (fs.existsSync("capacitor.config.json")) {
               cfg = { ...cfg, ...JSON.parse(fs.readFileSync("capacitor.config.json", "utf8")) };
             }
-            const raw = (process.env.INPUT_APP_URL || "").trim();
+            const raw = (process.env.INPUT_APP_URL || process.env.VAR_BACKEND_URL || "").trim().replace(/\/+$/, "");
             const isPreviewGate = /ais-(pre|dev)-.*\.run\.app/i.test(raw);
+            let publicBackend = "";
             if (raw && /^https:\/\//i.test(raw) && !isPreviewGate) {
-              cfg.server = { url: raw, cleartext: false };
-              console.log("Using public server.url:", raw);
-            } else {
-              if (isPreviewGate) {
-                console.warn("WARNING: Ignoring AI Studio preview URL (it requires a login cookie and causes ERR_HTTP_RESPONSE_CODE_FAILURE in APK). Bundling local dist/ instead.");
-              }
-              delete cfg.server;
-              console.log("Bundling local dist/ assets into APK (no server.url).");
+              publicBackend = raw;
+              console.log("Using public backend URL for API/WS:", publicBackend);
+            } else if (isPreviewGate) {
+              console.warn("WARNING: Ignoring AI Studio preview URL (it requires a login cookie and causes ERR_HTTP_RESPONSE_CODE_FAILURE in APK). Bundling local dist/ instead.");
             }
+            // Keep local dist/ bundled inside APK so it loads fast offline and never hits cookie-gate 403s
+            delete cfg.server;
             fs.writeFileSync("capacitor.config.json", JSON.stringify(cfg, null, 2) + "\n");
+            if (process.env.GITHUB_ENV) {
+              fs.appendFileSync(process.env.GITHUB_ENV, `PUBLIC_BACKEND_URL=${publicBackend}\n`);
+            }
           '
 
       - name: Resolve release version tag
@@ -119,6 +122,7 @@ jobs:
       - name: Build web app (dist)
         env:
           VITE_APP_VERSION: ${{ env.APP_VER }}
+          VITE_API_BASE_URL: ${{ env.PUBLIC_BACKEND_URL }}
         run: npm run build
 
       - name: Install Capacitor & add Android platform

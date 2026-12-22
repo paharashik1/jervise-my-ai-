@@ -21,6 +21,15 @@ export interface GitHubUpdateInfo {
 
 const DISMISSED_KEY = 'jervise_dismissed_update_v1';
 const SEEN_COMMIT_KEY = 'jervise_seen_commit_v1';
+const ACK_RELEASE_KEY = 'jervise_ack_release_v1';
+
+function isStandaloneApk(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.location.protocol === 'capacitor:' ||
+    (window.location.hostname === 'localhost' && window.location.port === '')
+  );
+}
 
 /** Compare dotted semver strings (e.g. "1.2.0" vs "1.0.0"). Returns >0 if a > b. */
 function compareVersions(a: string, b: string): number {
@@ -79,8 +88,12 @@ export function safeGitHubHref(raw?: string): string | undefined {
 
 const GITHUB_REPO_PATTERN = /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/;
 
-async function fetchGitHubUpdateDirect(slug: string): Promise<GitHubUpdateInfo | null> {
-  if (!GITHUB_REPO_PATTERN.test(slug)) return null;
+async function fetchGitHubUpdateDirect(
+  slug: string
+): Promise<{ info: GitHubUpdateInfo | null; error?: string }> {
+  if (!GITHUB_REPO_PATTERN.test(slug)) {
+    return { info: null, error: 'Enter a valid GitHub repo like owner/repo.' };
+  }
   const [owner, repo] = slug.split('/');
   const encodedOwner = encodeURIComponent(owner);
   const encodedRepo = encodeURIComponent(repo);
@@ -93,6 +106,12 @@ async function fetchGitHubUpdateDirect(slug: string): Promise<GitHubUpdateInfo |
     `https://api.github.com/repos/${encodedOwner}/${encodedRepo}/releases/latest`,
     { headers, cache: 'no-store' }
   );
+  if (relRes.status === 403 || relRes.status === 429) {
+    return {
+      info: null,
+      error: 'GitHub rate limit reached. Please wait a minute and try again.',
+    };
+  }
   if (relRes.ok) {
     const rel = (await relRes.json()) as {
       tag_name?: string;
@@ -112,19 +131,21 @@ async function fetchGitHubUpdateDirect(slug: string): Promise<GitHubUpdateInfo |
     const tagName = rel.tag_name || '';
     const latestVersion = tagName.replace(/^v/i, '') || undefined;
     return {
-      ok: true,
-      repo: slug,
-      source: 'release',
-      latestVersion,
-      tagName: tagName || undefined,
-      title: rel.name || tagName || 'Latest Release',
-      notes: typeof rel.body === 'string' ? rel.body.slice(0, 600) : undefined,
-      publishedAt: rel.published_at,
-      releaseUrl: safeGitHubHref(rel.html_url),
-      apkDownloadUrl: safeGitHubHref(apkAsset?.browser_download_url),
-      apkFileName: apkAsset?.name,
-      apkSizeBytes: apkAsset?.size,
-      checkedAt: new Date().toISOString(),
+      info: {
+        ok: true,
+        repo: slug,
+        source: 'release',
+        latestVersion,
+        tagName: tagName || undefined,
+        title: rel.name || tagName || 'Latest Release',
+        notes: typeof rel.body === 'string' ? rel.body.slice(0, 600) : undefined,
+        publishedAt: rel.published_at,
+        releaseUrl: safeGitHubHref(rel.html_url),
+        apkDownloadUrl: safeGitHubHref(apkAsset?.browser_download_url),
+        apkFileName: apkAsset?.name,
+        apkSizeBytes: apkAsset?.size,
+        checkedAt: new Date().toISOString(),
+      },
     };
   }
 
@@ -133,6 +154,18 @@ async function fetchGitHubUpdateDirect(slug: string): Promise<GitHubUpdateInfo |
     `https://api.github.com/repos/${encodedOwner}/${encodedRepo}/commits?per_page=1`,
     { headers, cache: 'no-store' }
   );
+  if (comRes.status === 403 || comRes.status === 429) {
+    return {
+      info: null,
+      error: 'GitHub rate limit reached. Please wait a minute and try again.',
+    };
+  }
+  if (comRes.status === 404) {
+    return {
+      info: null,
+      error: 'Repository not found or private on GitHub.',
+    };
+  }
   if (comRes.ok) {
     const list = (await comRes.json()) as Array<{
       sha?: string;
@@ -145,19 +178,21 @@ async function fetchGitHubUpdateDirect(slug: string): Promise<GitHubUpdateInfo |
     const latest = list[0];
     if (latest?.sha) {
       return {
-        ok: true,
-        repo: slug,
-        source: 'commit',
-        latestCommitSha: latest.sha.slice(0, 7),
-        title: (latest.commit?.message || '').split('\n')[0].slice(0, 100),
-        publishedAt: latest.commit?.author?.date,
-        releaseUrl: safeGitHubHref(latest.html_url),
-        checkedAt: new Date().toISOString(),
+        info: {
+          ok: true,
+          repo: slug,
+          source: 'commit',
+          latestCommitSha: latest.sha.slice(0, 7),
+          title: (latest.commit?.message || '').split('\n')[0].slice(0, 100),
+          publishedAt: latest.commit?.author?.date,
+          releaseUrl: safeGitHubHref(latest.html_url),
+          checkedAt: new Date().toISOString(),
+        },
       };
     }
   }
 
-  return null;
+  return { info: null };
 }
 
 export function useGitHubUpdate(repoInput: string, autoCheckEnabled: boolean) {
@@ -166,6 +201,7 @@ export function useGitHubUpdate(repoInput: string, autoCheckEnabled: boolean) {
   const [error, setError] = useState('');
   const [dismissedId, setDismissedId] = useState<string>(() => readLocal(DISMISSED_KEY));
   const [seenCommit, setSeenCommit] = useState<string>(() => readLocal(SEEN_COMMIT_KEY));
+  const [ackRelease, setAckRelease] = useState<string>(() => readLocal(ACK_RELEASE_KEY));
 
   const checkForUpdates = useCallback(
     async (options?: { force?: boolean; revealDismissed?: boolean }) => {
@@ -207,7 +243,12 @@ export function useGitHubUpdate(repoInput: string, autoCheckEnabled: boolean) {
         }
 
         if (!sanitized) {
-          sanitized = await fetchGitHubUpdateDirect(slug);
+          const direct = await fetchGitHubUpdateDirect(slug);
+          sanitized = direct.info;
+          if (!sanitized && direct.error) {
+            setError(direct.error);
+            return;
+          }
         }
 
         if (!sanitized) {
@@ -256,37 +297,66 @@ export function useGitHubUpdate(repoInput: string, autoCheckEnabled: boolean) {
         : ''
     : '';
 
+  // Effective installed version: on web/PWA (no VITE_APP_VERSION), treat the user's acknowledged release as current
+  const hasRealApkVersion = isStandaloneApk() && APP_VERSION !== '0.0.0';
+  const effectiveVersion =
+    !hasRealApkVersion && ackRelease && compareVersions(ackRelease, APP_VERSION) > 0
+      ? ackRelease
+      : APP_VERSION;
+
   const isReleaseNewer =
     Boolean(info && info.source === 'release' && info.latestVersion) &&
-    compareVersions(info?.latestVersion || '0.0.0', APP_VERSION) > 0;
+    compareVersions(info?.latestVersion || '0.0.0', effectiveVersion) > 0;
 
   const isCommitNewer =
     Boolean(info && info.source === 'commit' && info.latestCommitSha && seenCommit) &&
     info?.latestCommitSha !== seenCommit;
 
   const hasUpdate = isReleaseNewer || isCommitNewer;
-  const showBanner = hasUpdate && Boolean(updateKey) && dismissedId !== updateKey;
+  const showBanner =
+    hasUpdate &&
+    Boolean(updateKey) &&
+    dismissedId !== updateKey &&
+    (!isReleaseNewer || info?.latestVersion !== ackRelease);
 
   const dismissBanner = useCallback(() => {
     if (!updateKey) return;
     writeLocal(DISMISSED_KEY, updateKey);
     setDismissedId(updateKey);
+    if (info?.source === 'release' && info.latestVersion) {
+      writeLocal(ACK_RELEASE_KEY, info.latestVersion);
+      setAckRelease(info.latestVersion);
+    }
     if (info?.source === 'commit' && info.latestCommitSha) {
       writeLocal(SEEN_COMMIT_KEY, info.latestCommitSha);
       setSeenCommit(info.latestCommitSha);
     }
   }, [info, updateKey]);
 
+  const markReleaseInstalled = useCallback((version?: string) => {
+    const clean = (version || info?.latestVersion || '').replace(/^v/i, '').trim();
+    if (!clean) return;
+    writeLocal(ACK_RELEASE_KEY, clean);
+    setAckRelease(clean);
+    const key = `release:v${clean}`;
+    writeLocal(DISMISSED_KEY, key);
+    setDismissedId(key);
+  }, [info]);
+
+  const isUpToDate = Boolean(info && !hasUpdate && !error);
+
   return {
-    currentVersion: APP_VERSION,
+    currentVersion: effectiveVersion,
     info,
     checking,
     error,
     hasUpdate,
+    isUpToDate,
     showBanner,
     isReleaseNewer,
     isCommitNewer,
     checkForUpdates,
     dismissBanner,
+    markReleaseInstalled,
   };
 }

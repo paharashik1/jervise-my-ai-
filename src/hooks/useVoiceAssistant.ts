@@ -129,6 +129,7 @@ export function useVoiceAssistant({
   const chatAbortRef = useRef<AbortController | null>(null);
   const dictationRecRef = useRef<SpeechRecognitionLike | null>(null);
   const bannerTimeoutRef = useRef<number | null>(null);
+  const fatalTtsRecErrorRef = useRef(false);
 
   useEffect(() => {
     voiceStateRef.current = voiceState;
@@ -665,6 +666,12 @@ export function useVoiceAssistant({
   const startTtsRecognition = useCallback(() => {
     stopTtsRecognition();
     if (!isVoiceModeRef.current || isMutedRef.current) return;
+    if (isLocalApkWithoutBackend()) {
+      setErrorMessage(MISSING_BACKEND_MESSAGE);
+      setVoiceState('idle');
+      return;
+    }
+    fatalTtsRecErrorRef.current = false;
 
     const SpeechRec =
       (window as unknown as { SpeechRecognition?: new () => SpeechRecognitionLike }).SpeechRecognition ||
@@ -734,9 +741,11 @@ export function useVoiceAssistant({
     };
 
     rec.onerror = (event: { error: string }) => {
-      if (event.error === 'not-allowed') {
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        fatalTtsRecErrorRef.current = true;
         setErrorMessage('Microphone permission denied. Please allow mic access in your phone settings.');
       } else if (event.error === 'network') {
+        fatalTtsRecErrorRef.current = true;
         setErrorMessage(
           isLocalApkWithoutBackend()
             ? MISSING_BACKEND_MESSAGE
@@ -748,13 +757,20 @@ export function useVoiceAssistant({
     };
 
     rec.onend = () => {
+      // Never restart after network/permission errors or hidden tabs — each start()
+      // triggers Android's built-in microphone beep sound.
       if (
+        !fatalTtsRecErrorRef.current &&
+        !document.hidden &&
+        !isLocalApkWithoutBackend() &&
         isVoiceModeRef.current &&
         !isMutedRef.current &&
         voiceStateRef.current === 'listening'
       ) {
         window.setTimeout(() => {
           if (
+            !fatalTtsRecErrorRef.current &&
+            !document.hidden &&
             isVoiceModeRef.current &&
             !isMutedRef.current &&
             voiceStateRef.current === 'listening'
@@ -762,7 +778,7 @@ export function useVoiceAssistant({
             // Recreate a fresh SpeechRecognition instance (re-calling start() on the old instance breaks on Android)
             startTtsRecognitionRef.current();
           }
-        }, 220);
+        }, 900);
       }
     };
 
@@ -782,9 +798,14 @@ export function useVoiceAssistant({
   const startTtsVoiceMode = useCallback(async () => {
     teardownLiveSession();
     setActiveEngine('tts');
-    setErrorMessage('');
     setUserCaption('');
     setAssistantCaption('');
+    if (isLocalApkWithoutBackend()) {
+      setErrorMessage(MISSING_BACKEND_MESSAGE);
+      setVoiceState('idle');
+      return;
+    }
+    setErrorMessage('');
     setVoiceState('listening');
     const isAndroidUa =
       typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent || '');

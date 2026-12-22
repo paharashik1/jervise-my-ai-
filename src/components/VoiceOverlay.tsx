@@ -10,6 +10,7 @@ import {
   MonitorOff,
   MonitorUp,
   Play,
+  Settings,
   ShieldCheck,
   Square,
   SwitchCamera,
@@ -17,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import type { MessageAppType, PendingAction, VoicePersona, VoiceState } from '../types';
+import { MISSING_BACKEND_MESSAGE } from '../lib/apiBase';
 import { BrandLogo } from './BrandLogo';
 import { UltronMindCanvas } from './UltronMindCanvas';
 import { FloatingBrainOrb } from './FloatingBrainOrb';
@@ -60,6 +62,7 @@ interface VoiceOverlayProps {
   onPreviewVoice: (voice: VoicePersona) => void;
   onStopPreview: () => void;
   onSendText: (text: string) => void;
+  onOpenSettings?: () => void;
 }
 
 const STATE_LABELS: Record<VoiceState, string> = {
@@ -108,6 +111,7 @@ export const VoiceOverlay: React.FC<VoiceOverlayProps> = ({
   onPreviewVoice,
   onStopPreview,
   onSendText,
+  onOpenSettings,
 }) => {
   const [quickInput, setQuickInput] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -337,7 +341,19 @@ export const VoiceOverlay: React.FC<VoiceOverlayProps> = ({
             </p>
           )}
           {errorMessage && (
-            <p className="text-sm text-rose-400">{errorMessage}</p>
+            <div className="space-y-3">
+              <p className="text-sm text-rose-400">{errorMessage}</p>
+              {errorMessage === MISSING_BACKEND_MESSAGE && onOpenSettings && (
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-500 transition-colors"
+                >
+                  <Settings className="h-3.5 w-3.5" />
+                  Open Backend Settings
+                </button>
+              )}
+            </div>
           )}
         </div>
       </div>

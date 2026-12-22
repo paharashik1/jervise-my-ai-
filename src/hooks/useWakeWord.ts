@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { LanguageMode } from '../types';
+import { isLocalApkWithoutBackend } from '../lib/apiBase';
 
 export type WakeWordStatus =
   | 'off'
@@ -153,6 +154,7 @@ export function useWakeWord({
   const lastTriggerAtRef = useRef(0);
   const onTriggerRef = useRef(onTrigger);
   const restartTimerRef = useRef<number | null>(null);
+  const fatalErrorRef = useRef(false);
 
   useEffect(() => {
     enabledRef.current = enabled;
@@ -196,10 +198,11 @@ export function useWakeWord({
       setStatus('off');
       return;
     }
-    if (pausedRef.current) {
-      setStatus('paused');
+    if (pausedRef.current || isLocalApkWithoutBackend()) {
+      setStatus(pausedRef.current ? 'paused' : 'off');
       return;
     }
+    fatalErrorRef.current = false;
 
     const SpeechRec =
       (window as unknown as { SpeechRecognition?: new () => SpeechRecLike })
@@ -246,8 +249,13 @@ export function useWakeWord({
     };
 
     rec.onerror = (event: { error: string }) => {
-      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-        setStatus('blocked');
+      if (
+        event.error === 'not-allowed' ||
+        event.error === 'service-not-allowed' ||
+        event.error === 'network'
+      ) {
+        fatalErrorRef.current = true;
+        setStatus(event.error === 'network' ? 'off' : 'blocked');
         stopListener();
       } else if (event.error === 'aborted' || event.error === 'no-speech') {
         // expected in continuous standby
@@ -264,11 +272,21 @@ export function useWakeWord({
         setStatus('paused');
         return;
       }
+      // Do NOT restart in a tight loop on fatal errors, hidden tabs, or offline APKs
+      // (each SpeechRecognition.start() plays Android's OS microphone beep sound).
+      if (fatalErrorRef.current || document.hidden || isLocalApkWithoutBackend()) {
+        return;
+      }
       restartTimerRef.current = window.setTimeout(() => {
-        if (enabledRef.current && !pausedRef.current) {
+        if (
+          enabledRef.current &&
+          !pausedRef.current &&
+          !fatalErrorRef.current &&
+          !document.hidden
+        ) {
           startListener();
         }
-      }, 380);
+      }, 1800);
     };
 
     recRef.current = rec;

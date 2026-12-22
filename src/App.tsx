@@ -1850,23 +1850,23 @@ export default function App() {
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Clean single-row top header with larger colorful card buttons */}
-        <header className="flex h-16 sm:h-[72px] shrink-0 items-center justify-between gap-3 border-b border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-[#111214] px-3 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+        {/* Clean single-row top header with large colorful card buttons */}
+        <header className="flex h-[72px] sm:h-[88px] shrink-0 items-center justify-between gap-1.5 sm:gap-4 border-b border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-[#111214] px-2.5 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3.5">
             <button
               type="button"
               onClick={() => setMobileSidebarOpen(true)}
               aria-label="Open menu"
-              className="flex md:hidden h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl border border-indigo-500/35 bg-gradient-to-br from-indigo-500/15 to-blue-500/10 text-indigo-700 dark:text-indigo-300 shadow-sm hover:from-indigo-500/25 hover:to-blue-500/20 transition-all active:scale-95"
+              className="flex md:hidden h-11 w-11 shrink-0 items-center justify-center rounded-2xl border-2 border-indigo-500/45 bg-gradient-to-br from-indigo-500/25 via-indigo-500/15 to-blue-500/20 text-indigo-700 dark:text-indigo-200 shadow-md shadow-indigo-500/15 hover:from-indigo-500/35 hover:to-blue-500/30 transition-all active:scale-95"
             >
               <Menu className="h-5 w-5" />
             </button>
-            <span className="hidden sm:inline truncate text-sm sm:text-base font-semibold text-zinc-800 dark:text-zinc-100">
+            <span className="hidden sm:inline truncate text-base sm:text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
               {headerTitle}
             </span>
           </div>
 
-          <div className="relative flex shrink-0 items-center gap-2 sm:gap-2.5">
+          <div className="relative flex shrink-0 items-center gap-1.5 sm:gap-3">
             {/* Colorful Wake-Word Standby card (Android only) */}
             {wakeWord.isAndroid && (
               <button
@@ -1892,16 +1892,16 @@ export default function App() {
                     : 'Enable trigger word standby'
                 }
                 aria-label="Toggle trigger word standby"
-                className={`inline-flex h-10 sm:h-11 items-center gap-2 rounded-xl border px-3 sm:px-3.5 text-xs sm:text-sm font-semibold shadow-sm transition-all active:scale-95 whitespace-nowrap shrink-0 ${
+                className={`inline-flex h-11 w-11 sm:h-[56px] sm:w-[56px] xl:w-auto xl:px-5 items-center justify-center gap-2 rounded-2xl border-2 text-sm sm:text-[15px] font-bold shadow-md transition-all active:scale-95 whitespace-nowrap shrink-0 ${
                   preferences.wakeWordEnabled && wakeWord.status === 'listening'
-                    ? 'border-emerald-500/50 bg-gradient-to-br from-emerald-500/25 to-teal-500/15 text-emerald-700 dark:text-emerald-200'
-                    : 'border-rose-500/35 bg-gradient-to-br from-rose-500/15 to-pink-500/10 text-rose-700 dark:text-rose-200 hover:from-rose-500/25'
+                    ? 'border-emerald-500/60 bg-gradient-to-br from-emerald-500/30 to-teal-500/20 text-emerald-700 dark:text-emerald-200 shadow-emerald-500/20'
+                    : 'border-rose-500/45 bg-gradient-to-br from-rose-500/25 to-pink-500/15 text-rose-700 dark:text-rose-200 shadow-rose-500/15 hover:from-rose-500/35'
                 }`}
               >
                 {preferences.wakeWordEnabled ? (
-                  <Mic className="h-4 w-4" />
+                  <Mic className="h-5 w-5 sm:h-[22px] sm:w-[22px]" />
                 ) : (
-                  <MicOff className="h-4 w-4" />
+                  <MicOff className="h-5 w-5 sm:h-[22px] sm:w-[22px]" />
                 )}
                 <span className="hidden xl:inline">
                   {preferences.wakeWordEnabled
@@ -1917,12 +1917,12 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setHeaderVoiceMenuOpen((prev) => !prev)}
-                className="inline-flex h-10 sm:h-11 items-center gap-1.5 sm:gap-2 rounded-xl border border-violet-500/40 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/15 px-3 sm:px-4 text-xs sm:text-sm font-semibold text-violet-800 dark:text-violet-200 shadow-sm hover:from-violet-500/30 hover:to-fuchsia-500/25 transition-all active:scale-95 whitespace-nowrap shrink-0"
+                className="inline-flex h-11 sm:h-[56px] items-center gap-1 sm:gap-2 rounded-2xl border-2 border-violet-500/50 bg-gradient-to-br from-violet-500/25 via-purple-500/20 to-fuchsia-500/20 px-2.5 sm:px-5 text-xs sm:text-[15px] font-bold text-violet-800 dark:text-violet-100 shadow-md shadow-violet-500/15 hover:from-violet-500/35 hover:to-fuchsia-500/30 transition-all active:scale-95 whitespace-nowrap shrink-0"
                 title="Change voice style"
               >
                 <span>{activeVoice.name}</span>
-                <span className="hidden lg:inline font-normal opacity-80">· {activeVoice.styleLabel}</span>
-                <ChevronDown className="h-4 w-4 opacity-80" />
+                <span className="hidden lg:inline font-medium opacity-85">· {activeVoice.styleLabel}</span>
+                <ChevronDown className="h-4 w-4 sm:h-5 sm:w-5 opacity-85" />
               </button>
 
               {headerVoiceMenuOpen && (
@@ -1971,12 +1971,12 @@ export default function App() {
               onClick={() => void handleToggleFullscreen()}
               title={isFullscreen ? 'Exit full screen' : 'Full screen'}
               aria-label={isFullscreen ? 'Exit full screen' : 'Enter full screen'}
-              className="inline-flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl border border-sky-500/40 bg-gradient-to-br from-sky-500/20 to-cyan-500/15 text-sky-700 dark:text-sky-200 shadow-sm hover:from-sky-500/30 hover:to-cyan-500/25 transition-all active:scale-95"
+              className="inline-flex h-11 w-11 sm:h-[56px] sm:w-[56px] shrink-0 items-center justify-center rounded-2xl border-2 border-sky-500/50 bg-gradient-to-br from-sky-500/25 to-cyan-500/20 text-sky-700 dark:text-sky-100 shadow-md shadow-sky-500/15 hover:from-sky-500/35 hover:to-cyan-500/30 transition-all active:scale-95"
             >
               {isFullscreen ? (
-                <Minimize2 className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
+                <Minimize2 className="h-5 w-5 sm:h-[22px] sm:w-[22px]" />
               ) : (
-                <Maximize2 className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
+                <Maximize2 className="h-5 w-5 sm:h-[22px] sm:w-[22px]" />
               )}
             </button>
 
@@ -1984,9 +1984,9 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleNewChat}
-                className="hidden sm:inline-flex h-11 items-center gap-2 rounded-xl border border-amber-500/40 bg-gradient-to-br from-amber-500/20 to-orange-500/15 px-4 text-sm font-semibold text-amber-800 dark:text-amber-200 shadow-sm hover:from-amber-500/30 hover:to-orange-500/25 transition-all active:scale-95 whitespace-nowrap shrink-0"
+                className="hidden sm:inline-flex h-[56px] items-center gap-2 rounded-2xl border-2 border-amber-500/50 bg-gradient-to-br from-amber-500/25 to-orange-500/20 px-5 text-[15px] font-bold text-amber-800 dark:text-amber-100 shadow-md shadow-amber-500/15 hover:from-amber-500/35 hover:to-orange-500/30 transition-all active:scale-95 whitespace-nowrap shrink-0"
               >
-                <Plus className="h-4 w-4" />
+                <Plus className="h-5 w-5" />
                 <span>New Chat</span>
               </button>
             )}
@@ -1996,10 +1996,10 @@ export default function App() {
                 setIsVoiceMinimized(false);
                 void voice.openVoiceMode();
               }}
-              className="inline-flex h-10 sm:h-11 items-center gap-2 rounded-xl border border-emerald-400/40 bg-gradient-to-r from-teal-600 to-emerald-500 px-3.5 sm:px-5 text-xs sm:text-sm font-semibold text-white shadow-md shadow-teal-600/25 hover:from-teal-500 hover:to-emerald-400 transition-all active:scale-95 whitespace-nowrap shrink-0"
+              className="inline-flex h-11 sm:h-[56px] items-center gap-1.5 sm:gap-2 rounded-2xl border-2 border-emerald-400/50 bg-gradient-to-r from-teal-600 via-emerald-500 to-cyan-500 px-3 sm:px-6 text-xs sm:text-[15px] font-bold text-white shadow-lg shadow-teal-600/30 hover:from-teal-500 hover:to-cyan-400 transition-all active:scale-95 whitespace-nowrap shrink-0"
             >
-              <AudioLines className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
-              <span>Voice Mode</span>
+              <AudioLines className="h-5 w-5 sm:h-[22px] sm:w-[22px]" />
+              <span>Voice<span className="hidden sm:inline"> Mode</span></span>
             </button>
           </div>
         </header>
@@ -2043,6 +2043,14 @@ export default function App() {
               onStopSpeaking={voice.stopTtsPlayback}
               onToggleDictation={voice.toggleDictation}
               onAttachFile={handleUploadFiles}
+              onOpenSettings={() => {
+                setActiveNav('settings');
+                window.setTimeout(() => {
+                  document
+                    .getElementById('backend-server-settings')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }, 100);
+              }}
             />
           )}
 
@@ -2236,8 +2244,11 @@ export default function App() {
                 appUpdate.checkNow();
                 void githubUpdate.checkForUpdates({
                   force: true,
-                  revealDismissed: true,
                 });
+              }}
+              onMarkReleaseInstalled={(ver) => {
+                githubUpdate.markReleaseInstalled(ver);
+                showToast('Marked as updated — popup will not repeat for this version');
               }}
               appUpdateAvailable={appUpdate.updateAvailable}
               appUpdateUpdating={appUpdate.isUpdating}
@@ -2286,6 +2297,16 @@ export default function App() {
         onClose={() => {
           setIsVoiceMinimized(false);
           voice.closeVoiceMode();
+        }}
+        onOpenSettings={() => {
+          setIsVoiceMinimized(false);
+          voice.closeVoiceMode();
+          setActiveNav('settings');
+          window.setTimeout(() => {
+            document
+              .getElementById('backend-server-settings')
+              ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }, 120);
         }}
         onMinimize={() => setIsVoiceMinimized(true)}
         onRestore={() => setIsVoiceMinimized(false)}

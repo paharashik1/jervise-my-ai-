@@ -10,6 +10,7 @@ import {
   MicOff,
   MonitorUp,
   Paperclip,
+  Settings,
   Square,
   Volume2,
   X,
@@ -21,6 +22,7 @@ import type {
   VisionImagePayload,
 } from '../types';
 import { formatTimeShort } from '../lib/deviceDefaults';
+import { MISSING_BACKEND_MESSAGE } from '../lib/apiBase';
 import { MessageText } from './MessageText';
 import { BrandLogo } from './BrandLogo';
 import { PendingActionCard } from './PendingActionCard';
@@ -46,6 +48,7 @@ interface ChatViewProps {
   onStopSpeaking: () => void;
   onToggleDictation: (onTranscript: (text: string) => void) => void;
   onAttachFile: (files: FileList) => void;
+  onOpenSettings?: () => void;
 }
 
 export const ChatView: React.FC<ChatViewProps> = ({
@@ -67,6 +70,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onStopSpeaking,
   onToggleDictation,
   onAttachFile,
+  onOpenSettings,
 }) => {
   const [draft, setDraft] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -349,8 +353,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
             )}
 
             {errorText && (
-              <div className="rounded-xl border border-rose-500/30 bg-rose-500/8 px-4 py-3 text-sm text-rose-700 dark:text-rose-300">
-                {errorText}
+              <div className="rounded-xl border border-rose-500/30 bg-rose-500/8 px-4 py-3 text-sm text-rose-700 dark:text-rose-300 space-y-2.5">
+                <p>{errorText}</p>
+                {errorText === MISSING_BACKEND_MESSAGE && onOpenSettings && (
+                  <button
+                    type="button"
+                    onClick={onOpenSettings}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-500 transition-colors"
+                  >
+                    <Settings className="h-3.5 w-3.5" />
+                    Open Backend Settings
+                  </button>
+                )}
               </div>
             )}
 
